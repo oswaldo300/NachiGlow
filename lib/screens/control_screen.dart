@@ -115,21 +115,14 @@ class _ControlScreenState extends State<ControlScreen> {
               width: 30,
               height: 30,
               decoration: const BoxDecoration(
-                color: Colors.white,
+                color: Color(0xFFE53935),
                 shape: BoxShape.circle,
               ),
-              child: ClipOval(
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Image.asset(
-                    'assets/images/skz_logo.png',
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
+              child: const Icon(Icons.lightbulb,
+                  color: Colors.white, size: 18),
             ),
             const SizedBox(width: 8),
-            const Text('Nachimbong V1'),
+            const Text('NachiGlow'),
           ],
         ),
         actions: [

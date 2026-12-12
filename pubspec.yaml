@@ -1,5 +1,5 @@
 name: nachimbong_controller
-description: Control por Bluetooth para el lightstick Nachimbong V1 de Stray Kids.
+description: NachiGlow, control por Bluetooth para lightsticks Nachimbong.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -24,9 +24,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/stray_kids_logo.png
-    - assets/images/skz_logo.png
-    - assets/images/nachimbong.png
     - assets/images/nachimbong_sticker.png
 
 # Icono de la app generado desde el sticker del Nachimbong.
