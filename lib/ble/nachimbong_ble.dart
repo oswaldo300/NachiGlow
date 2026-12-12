@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -9,8 +10,21 @@ enum NachimbongState {
   scanning,
   connecting,
   handshaking,
+  verifyingColor,
   connected,
   error,
+}
+
+/// Una opción de color para la verificación al conectar.
+///
+/// [preset] es el índice de color del comando A5 (0-27), [argb] es el
+/// color aproximado para pintarlo en pantalla y [name] su nombre.
+class ColorChoice {
+  const ColorChoice(this.preset, this.argb, this.name);
+
+  final int preset;
+  final int argb;
+  final String name;
 }
 
 /// Servicio BLE para el Nachimbong V1 (Stray Kids Light Stick).
@@ -18,6 +32,17 @@ enum NachimbongState {
 /// Protocolo mapeado del APK oficial 1.0.8 (com.xlab.straykids, COCOAENT).
 /// NO es Nordic UART: el V1 usa su propio servicio BLE y tramas
 /// `FF <opcode> <len> <payload...> FF`.
+///
+/// Flujo de conexión (igual que la app oficial):
+/// 1. Conectar GATT, descubrir servicios, activar notificaciones en TX.
+/// 2. Enviar B7: el lightstick responde con el PIN que tiene guardado
+///    en los bytes [10] y [11] de la trama.
+/// 3. Si el PIN no es (0, 0), confirmar directo con AD paso 2 usando
+///    ese PIN.
+/// 4. Si el PIN es (0, 0), verificación de color: el lightstick prende
+///    de un color (A5 con último byte 02) y el usuario toca en pantalla
+///    el color que vio. Si acierta, se registra un PIN nuevo con AD
+///    paso 1 y se confirma con AD paso 2.
 class NachimbongBle extends ChangeNotifier {
   // --- UUIDs del protocolo V1 ---
   static const String deviceName = 'Stray Kids Light Stick';
@@ -34,6 +59,14 @@ class NachimbongBle extends ChangeNotifier {
   static const int modeCandle = 4;
   static const int modeTwoColor = 5;
   static const int modeRainbow = 6;
+
+  /// Colores de la verificación (preset A5 + color en pantalla).
+  static const List<ColorChoice> colorChoices = [
+    ColorChoice(1, 0xFFFF0000, 'Rojo'),
+    ColorChoice(3, 0xFFFFFF00, 'Amarillo'),
+    ColorChoice(10, 0xFF00FF00, 'Verde'),
+    ColorChoice(20, 0xFF0000FF, 'Azul'),
+  ];
 
   NachimbongState _state = NachimbongState.disconnected;
   NachimbongState get state => _state;
@@ -60,13 +93,23 @@ class NachimbongBle extends ChangeNotifier {
   final List<String> _log = [];
   List<String> get log => List.unmodifiable(_log);
 
-  Completer<bool>? _handshakeCompleter;
+  /// Opciones a mostrar mientras state == verifyingColor.
+  List<ColorChoice> _verificationOptions = [];
+  List<ColorChoice> get verificationOptions =>
+      List.unmodifiable(_verificationOptions);
+
+  Completer<List<int>>? _b7Completer;
+  Completer<List<int>>? _adCompleter;
+  Completer<int>? _colorCompleter;
+
+  bool _intentionalDisconnect = false;
 
   // ---------------- Escaneo ----------------
 
   Future<void> startScan() async {
     _setState(NachimbongState.scanning);
     _scanResults = [];
+    _error = null;
     notifyListeners();
     _logLine('Buscando "$deviceName"...');
 
@@ -83,6 +126,14 @@ class NachimbongBle extends ChangeNotifier {
       timeout: const Duration(seconds: 12),
       withNames: [deviceName],
     );
+
+    // Al terminar el escaneo, volver a disconnected si nadie conectó.
+    Future.delayed(const Duration(seconds: 13), () {
+      if (_state == NachimbongState.scanning) {
+        _logLine('Escaneo terminado.');
+        _setState(NachimbongState.disconnected);
+      }
+    });
   }
 
   Future<void> stopScan() async {
@@ -99,6 +150,7 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> connect(BluetoothDevice device) async {
     await stopScan();
     _device = device;
+    _intentionalDisconnect = false;
     _setState(NachimbongState.connecting);
     _error = null;
     _logLine('Conectando a ${device.platformName} (${device.remoteId})...');
@@ -107,8 +159,11 @@ class NachimbongBle extends ChangeNotifier {
       _connSub?.cancel();
       _connSub = device.connectionState.listen((s) {
         if (s == BluetoothConnectionState.disconnected &&
-            _state != NachimbongState.disconnected) {
-          _logLine('Desconectado.');
+            !_intentionalDisconnect &&
+            _state != NachimbongState.disconnected &&
+            _state != NachimbongState.error) {
+          _logLine('El lightstick se desconectó.');
+          _failPending();
           _setState(NachimbongState.disconnected);
         }
       });
@@ -116,6 +171,15 @@ class NachimbongBle extends ChangeNotifier {
       await device.connect(timeout: const Duration(seconds: 15));
       _logLine('Conectado. Descubriendo servicios...');
       final services = await device.discoverServices();
+      for (final s in services) {
+        _logLine('Servicio ${s.uuid}');
+        for (final c in s.characteristics) {
+          final p = c.properties;
+          _logLine('  Caract. ${c.uuid} '
+              'read=${p.read} write=${p.write} '
+              'writeNoResp=${p.writeWithoutResponse} notify=${p.notify}');
+        }
+      }
 
       BluetoothService? targetService;
       for (final s in services) {
@@ -123,9 +187,11 @@ class NachimbongBle extends ChangeNotifier {
       }
       if (targetService == null) {
         throw Exception(
-            'No se encontró el servicio $serviceUuid. ¿Es un V1?');
+            'No se encontró el servicio del lightstick. ¿Es un V1 prendido?');
       }
 
+      _rxChar = null;
+      _txChar = null;
       for (final c in targetService.characteristics) {
         if (c.uuid == rxUuid) _rxChar = c;
         if (c.uuid == txUuid) _txChar = c;
@@ -134,10 +200,10 @@ class NachimbongBle extends ChangeNotifier {
         throw Exception('No se encontraron las características 92a4/92a5.');
       }
 
-      // Habilitar notificaciones en TX (92a5).
-      await _txChar!.setNotifyValue(true);
+      // Suscribirse ANTES de activar notificaciones para no perder tramas.
       _notifySub?.cancel();
       _notifySub = _txChar!.onValueReceived.listen(_onNotification);
+      await _txChar!.setNotifyValue(true);
       _logLine('Notificaciones activadas en 92a5.');
 
       await _doHandshake();
@@ -145,40 +211,163 @@ class NachimbongBle extends ChangeNotifier {
       _setState(NachimbongState.connected);
       _logLine('¡Emparejado! Listo para controlar.');
     } catch (e) {
-      _error = e.toString();
-      _logLine('Error: $e');
+      _error = e.toString().replaceFirst('Exception: ', '');
+      _logLine('Error: $_error');
+      _intentionalDisconnect = true;
       await _cleanupConnection();
       _setState(NachimbongState.error);
     }
   }
 
-  /// Handshake AD PIN: la app pide un PIN, el stick responde con 2 bytes
-  /// aleatorios y la app se los devuelve como eco. Sin esto no hay control.
+  /// Handshake completo: B7 para leer el PIN guardado y, según el caso,
+  /// confirmación directa o verificación de color + registro AD.
   Future<void> _doHandshake() async {
     _setState(NachimbongState.handshaking);
-    _logLine('→ B7: pedir versión de firmware');
-    await _write([0xFF, 0xB7, 0x00, 0xFF]);
-    await Future.delayed(const Duration(milliseconds: 500));
+    await Future.delayed(const Duration(seconds: 1));
 
-    _handshakeCompleter = Completer<bool>();
+    final b7 = await _requestB7();
+    final pin1 = b7.length > 10 ? b7[10] : 0;
+    final pin2 = b7.length > 11 ? b7[11] : 0;
+    _logLine('PIN guardado en el lightstick: $pin1 $pin2');
+
+    if (pin1 != 0 || pin2 != 0) {
+      // Ya tiene PIN: confirmar directo con el PIN leído del B7.
+      await Future.delayed(const Duration(seconds: 1));
+      _logLine('→ AD: confirmar PIN guardado');
+      await _write([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF]);
+      await _waitAdPaso(2);
+      _logLine('Handshake AD completo.');
+      return;
+    }
+
+    // Sin PIN: verificación de color, como la app oficial.
+    final target = colorChoices[Random().nextInt(colorChoices.length)];
+    _verificationOptions = List.of(colorChoices);
+    _colorCompleter = Completer<int>();
+    _setState(NachimbongState.verifyingColor);
+    _logLine('Verificación de color: el lightstick va a prender de un '
+        'color, toca ese color en pantalla.');
+    await _write([0xFF, 0xA5, 0x02, target.preset, 0x02, 0xFF]);
+
+    final chosen = await _colorCompleter!.future.timeout(
+      const Duration(seconds: 120),
+      onTimeout: () => -1,
+    );
+    _colorCompleter = null;
+    _verificationOptions = [];
+
+    // Apagar el LED de verificación pase lo que pase.
+    try {
+      await _write([0xFF, 0xA2, 0x00, 0xFF]);
+    } catch (_) {}
+
+    if (chosen == -1) {
+      throw Exception('Verificación de color cancelada o sin respuesta.');
+    }
+    if (chosen != target.preset) {
+      throw Exception(
+          'Color incorrecto. Prende el lightstick e inténtalo de nuevo.');
+    }
+
+    _setState(NachimbongState.handshaking);
+    _logLine('Color correcto. Registrando PIN nuevo...');
+    await Future.delayed(const Duration(seconds: 2));
     _logLine('→ AD: registrar PIN');
     await _write([0xFF, 0xAD, 0x03, 0x01, 0x00, 0x00, 0xFF]);
+    final reg = await _waitAdPaso(1);
+    final newPin1 = reg.length > 5 ? reg[5] : 0;
+    final newPin2 = reg.length > 6 ? reg[6] : 0;
+    _logLine('PIN nuevo recibido: $newPin1 $newPin2');
 
-    final ok = await _handshakeCompleter!.future.timeout(
-      const Duration(seconds: 10),
-      onTimeout: () => false,
-    );
-    if (!ok) {
-      throw Exception('Handshake AD falló o tardó demasiado.');
+    await Future.delayed(const Duration(seconds: 1));
+    _logLine('→ AD: confirmar PIN nuevo');
+    await _write([0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF]);
+    await _waitAdPaso(2);
+    _logLine('Handshake AD completo.');
+  }
+
+  /// Envía B7 y espera la respuesta; reintenta una vez.
+  Future<List<int>> _requestB7() async {
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      _b7Completer = Completer<List<int>>();
+      _logLine('→ B7: pedir versión y PIN guardado (intento $attempt)');
+      await _write([0xFF, 0xB7, 0x00, 0xFF]);
+      final frame = await _b7Completer!.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => <int>[],
+      );
+      _b7Completer = null;
+      if (frame.isNotEmpty) return frame;
+      _logLine('Sin respuesta al B7.');
+    }
+    throw Exception('El lightstick no respondió. Acércalo, revisa que '
+        'esté prendido y que no esté vinculado en los ajustes de '
+        'Bluetooth de Android.');
+  }
+
+  /// Espera una respuesta AD con el paso indicado.
+  ///
+  /// Trama AD: [FF, AD, len, resultado, paso, pin1, pin2, FF].
+  /// resultado 1 = ok; 0, 2 o 3 = rechazo del lightstick.
+  Future<List<int>> _waitAdPaso(int paso) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (true) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
+            'con el lightstick cerca y prendido.');
+      }
+      _adCompleter = Completer<List<int>>();
+      final frame = await _adCompleter!.future.timeout(
+        remaining,
+        onTimeout: () => <int>[],
+      );
+      _adCompleter = null;
+      if (frame.isEmpty) {
+        throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
+            'con el lightstick cerca y prendido.');
+      }
+      final resultado = frame.length > 3 ? frame[3] : 0;
+      final framePaso = frame.length > 4 ? frame[4] : 0;
+      if (resultado != 1) {
+        throw Exception('El lightstick rechazó el emparejamiento '
+            '(resultado $resultado). Apágalo, préndelo e inténtalo '
+            'de nuevo.');
+      }
+      if (framePaso == paso) return frame;
+      _logLine('Respuesta AD paso $framePaso, esperando paso $paso...');
+    }
+  }
+
+  /// La pantalla llama esto cuando el usuario toca un color de la
+  /// verificación.
+  void submitColorChoice(int preset) {
+    final completer = _colorCompleter;
+    if (completer != null && !completer.isCompleted) {
+      _logLine('Color elegido en pantalla: preset $preset');
+      completer.complete(preset);
     }
   }
 
   Future<void> disconnect() async {
+    _intentionalDisconnect = true;
     await _cleanupConnection();
     _setState(NachimbongState.disconnected);
   }
 
+  /// Completa los futuros pendientes con valores centinela para que
+  /// nadie se quede esperando tras una desconexión.
+  void _failPending() {
+    final b7 = _b7Completer;
+    if (b7 != null && !b7.isCompleted) b7.complete(<int>[]);
+    final ad = _adCompleter;
+    if (ad != null && !ad.isCompleted) ad.complete(<int>[]);
+    final color = _colorCompleter;
+    if (color != null && !color.isCompleted) color.complete(-1);
+  }
+
   Future<void> _cleanupConnection() async {
+    _failPending();
     await _notifySub?.cancel();
     await _connSub?.cancel();
     _notifySub = null;
@@ -190,6 +379,7 @@ class NachimbongBle extends ChangeNotifier {
     _rxChar = null;
     _txChar = null;
     _batteryLevel = null;
+    _verificationOptions = [];
   }
 
   // ---------------- Respuestas del stick ----------------
@@ -199,23 +389,15 @@ class NachimbongBle extends ChangeNotifier {
     if (data.length < 2) return;
     final opcode = data[1];
 
-    if (opcode == 0xAD) {
-      // Respuesta AD: [FF, AD, len, resultado, paso, pin1, pin2, FF]
-      if (data.length >= 7) {
-        final resultado = data[3];
-        final paso = data[4];
-        final pin1 = data[5];
-        final pin2 = data[6];
-        if (resultado == 1 && paso == 1) {
-          _logLine('PIN recibido: $pin1 $pin2. Confirmando...');
-          _write([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF]);
-        } else if (resultado == 1 && paso == 2) {
-          _logLine('Handshake AD completo.');
-          _handshakeCompleter?.complete(true);
-        } else {
-          _logLine('Handshake AD rechazado (resultado=$resultado).');
-          _handshakeCompleter?.complete(false);
-        }
+    if (opcode == 0xB7) {
+      final completer = _b7Completer;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(data);
+      }
+    } else if (opcode == 0xAD) {
+      final completer = _adCompleter;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(data);
       }
     } else if (opcode == 0xB2) {
       // Batería: byte[3] = carga restante.
@@ -224,7 +406,7 @@ class NachimbongBle extends ChangeNotifier {
         _logLine('Batería: $_batteryLevel%');
         notifyListeners();
       }
-    } else if (opcode == 0xB7 || opcode == 0xB4) {
+    } else if (opcode == 0xB4) {
       _logLine('Versión firmware: $data');
     }
   }
@@ -280,8 +462,10 @@ class NachimbongBle extends ChangeNotifier {
     final props = _rxChar!.properties;
     if (props.write) {
       await _rxChar!.write(bytes, withoutResponse: false);
-    } else {
+    } else if (props.writeWithoutResponse) {
       await _rxChar!.write(bytes, withoutResponse: true);
+    } else {
+      throw StateError('La característica 92a4 no permite escribir.');
     }
     _logLine('→ TX: ${_hex(bytes)}');
   }

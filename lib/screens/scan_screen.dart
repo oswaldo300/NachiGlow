@@ -20,7 +20,8 @@ class ScanScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final isScanning = ble.state == NachimbongState.scanning;
     final isBusy = ble.state == NachimbongState.connecting ||
-        ble.state == NachimbongState.handshaking;
+        ble.state == NachimbongState.handshaking ||
+        ble.state == NachimbongState.verifyingColor;
 
     return Scaffold(
       appBar: AppBar(
@@ -63,7 +64,7 @@ class ScanScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             const Text(
-              'Control por Bluetooth para el lightstick de Steph',
+              'Control por Bluetooth para tu lightstick',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
@@ -100,6 +101,48 @@ class ScanScreen extends StatelessWidget {
                     ? 'Haciendo el handshake AD...'
                     : 'Conectando...',
                 textAlign: TextAlign.center,
+              ),
+            ],
+            if (ble.state == NachimbongState.verifyingColor) ...[
+              const SizedBox(height: 16),
+              const Text(
+                '¿De qué color prendió el lightstick? Toca ese color',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final choice in ble.verificationOptions)
+                    GestureDetector(
+                      onTap: () => ble.submitColorChoice(choice.preset),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: Color(choice.argb),
+                              shape: BoxShape.circle,
+                              border:
+                                  Border.all(color: Colors.white38, width: 2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(choice.argb).withOpacity(0.6),
+                                  blurRadius: 18,
+                                  spreadRadius: 2,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(choice.name),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ],
             if (ble.state == NachimbongState.error && ble.error != null) ...[
