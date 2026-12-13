@@ -136,6 +136,11 @@ class NachimbongBle extends ChangeNotifier {
   BluetoothCharacteristic? _rxChar;
   BluetoothCharacteristic? _txChar;
 
+  /// Característica estándar de batería (180f/2a19), si el stick
+  /// la expone. El comando propietario B2 nunca respondió en vivo.
+  BluetoothCharacteristic? _batteryChar;
+  StreamSubscription<List<int>>? _batterySub;
+
   StreamSubscription<List<ScanResult>>? _scanSub;
   StreamSubscription<List<int>>? _rxNotifySub;
   StreamSubscription<List<int>>? _txNotifySub;
@@ -396,6 +401,14 @@ class NachimbongBle extends ChangeNotifier {
       throw Exception('No se encontraron las características 92a4/92a5.');
     }
 
+    _batteryChar = null;
+    for (final service in services) {
+      if (!service.uuid.str.toLowerCase().contains('180f')) continue;
+      for (final c in service.characteristics) {
+        if (c.uuid.str.toLowerCase().contains('2a19')) _batteryChar = c;
+      }
+    }
+
     // Notificaciones en AMBAS características, como hace la app
     // oficial al escribir: no sabemos por cuál responde el stick.
     await _enableNotifications(_rxChar!, isRx: true);
@@ -433,12 +446,39 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('Handshake listo. Prendiendo el lightstick...');
     await Future.delayed(const Duration(seconds: 1));
     await powerOn();
-    // Sin pedir batería: el B2 nunca respondió en vivo y cada
-    // escritura extra es presión sobre el enlace.
+    // Batería por el servicio estándar 180f/2a19 (lectura +
+    // notificaciones). Sin tramas B2: nunca respondieron en vivo.
+    await _initBattery();
 
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
     _startKeepAlive();
+  }
+
+  /// Lee el nivel de batería del servicio estándar (180f/2a19) y
+  /// se suscribe a sus notificaciones. Si no existe o la lectura
+  /// falla, la UI muestra "Batería: —" y queda en el registro.
+  Future<void> _initBattery() async {
+    final char = _batteryChar;
+    if (char == null) {
+      _logLine('Batería: el lightstick no expone 180f/2a19.');
+      return;
+    }
+    void apply(List<int> value) {
+      if (value.isEmpty) return;
+      _batteryLevel = value.first.clamp(0, 100);
+      _logLine('Batería (180f): $_batteryLevel%');
+      notifyListeners();
+    }
+
+    try {
+      await _batterySub?.cancel();
+      _batterySub = char.onValueReceived.listen(apply);
+      if (char.properties.notify) await char.setNotifyValue(true);
+      apply(await char.read());
+    } catch (e) {
+      _logLine('Batería: no se pudo leer 180f/2a19 ($e).');
+    }
   }
 
   /// Keep-alive cada 5 s reaplicando el preset actual. (El sondeo
@@ -925,9 +965,12 @@ class NachimbongBle extends ChangeNotifier {
     await _rxNotifySub?.cancel();
     await _txNotifySub?.cancel();
     await _connSub?.cancel();
+    await _batterySub?.cancel();
     _rxNotifySub = null;
     _txNotifySub = null;
     _connSub = null;
+    _batterySub = null;
+    _batteryChar = null;
     try {
       await _device?.disconnect();
     } catch (_) {}
@@ -959,13 +1002,6 @@ class NachimbongBle extends ChangeNotifier {
         // Llegó sin nadie esperando: guardarla para que
         // _waitAdPaso la consuma en vez de perderla.
         _bufferedAdFrame = data;
-      }
-    } else if (opcode == 0xB2) {
-      // Batería: byte[3] = carga restante.
-      if (data.length >= 4) {
-        _batteryLevel = data[3];
-        _logLine('Batería: $_batteryLevel%');
-        notifyListeners();
       }
     } else if (opcode == 0xB4) {
       _logLine('Versión firmware: $data');
