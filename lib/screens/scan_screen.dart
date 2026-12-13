@@ -280,8 +280,13 @@ class _ScanScreenState extends State<ScanScreen> {
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 20),
                 child: Text(
-                  'Dispositivos encontrados',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  'DISPOSITIVOS ENCONTRADOS',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 2.2,
+                    color: Colors.white54,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -358,9 +363,9 @@ class _ScanScreenState extends State<ScanScreen> {
                   margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF121212),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white12),
+                    color: Colors.white.withOpacity(0.05),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: Colors.white10),
                   ),
                   child: ble.log.isEmpty
                       ? const Text('Sin mensajes todavía.',
@@ -399,13 +404,13 @@ class _Banner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         gradient: const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [Color(0xFF2B0606), Color(0xFF120202), Colors.black],
         ),
-        border: Border.all(color: const Color(0xFFB71C1C)),
+        border: Border.all(color: Colors.white10),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFFE53935).withOpacity(0.25),
@@ -495,7 +500,7 @@ class _LightstickCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Material(
-        color: const Color(0xFF121212),
+        color: Colors.white.withOpacity(0.05),
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
           onTap: onTap,
@@ -507,7 +512,7 @@ class _LightstickCard extends StatelessWidget {
               border: Border.all(
                 color: highlighted
                     ? const Color(0xFFE53935).withOpacity(0.65)
-                    : Colors.white12,
+                    : Colors.white10,
                 width: highlighted ? 1.6 : 1,
               ),
               boxShadow: highlighted
@@ -544,7 +549,7 @@ class _LightstickCard extends StatelessWidget {
                             color: const Color(0xFF1A1A1A),
                             child: const Center(
                               child: Icon(
-                                Icons.lightbulb_outline,
+                                Icons.bluetooth,
                                 size: 72,
                                 color: Colors.white38,
                               ),
@@ -620,14 +625,37 @@ class _DeviceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white10),
+      ),
       child: ListTile(
-        leading: const Icon(Icons.lightbulb, color: Color(0xFFFF5252)),
-        title: Text(result.device.platformName.isEmpty
-            ? '(sin nombre)'
-            : result.device.platformName),
-        subtitle: Text('${result.device.remoteId} · ${result.rssi} dBm'),
-        trailing: const Icon(Icons.chevron_right),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        leading: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: const Color(0xFFE53935).withOpacity(0.14),
+            shape: BoxShape.circle,
+            border:
+                Border.all(color: const Color(0xFFE53935).withOpacity(0.45)),
+          ),
+          child: const Icon(Icons.bluetooth, color: Color(0xFFFF5252)),
+        ),
+        title: Text(
+          result.device.platformName.isEmpty
+              ? '(sin nombre)'
+              : result.device.platformName,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${result.device.remoteId} · ${result.rssi} dBm',
+          style: const TextStyle(color: Colors.white54),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: Colors.white54),
         enabled: enabled,
         onTap: onTap,
       ),

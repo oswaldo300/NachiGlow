@@ -8,7 +8,15 @@ import 'package:permission_handler/permission_handler.dart';
 import '../ble/light_modes.dart';
 import '../ble/nachimbong_ble.dart';
 
+/// Rojo Nachimbong, el acento de toda la app.
+const Color _red = Color(0xFFE53935);
+const Color _redDeep = Color(0xFFB71C1C);
+const Color _redLight = Color(0xFFFF5252);
+
 /// Pantalla de control del Nachimbong V1 ya conectado.
+///
+/// Diseño premium sobre negro OLED puro: tarjetas de cristal,
+/// orbe luminoso con el color actual y acentos rojos Nachimbong.
 class ControlScreen extends StatefulWidget {
   const ControlScreen({super.key, required this.ble});
 
@@ -19,12 +27,13 @@ class ControlScreen extends StatefulWidget {
 }
 
 class _ControlScreenState extends State<ControlScreen> {
-  Color _color = Colors.red;
+  Color _color = _red;
   double _brightness = 10;
   bool _isOn = true;
   bool _showLog = false;
   String? _busyAction;
   Timer? _colorDebounce;
+  int? _selectedPreset;
 
   late final LightShowEngine _engine;
   double _speed = 1.0;
@@ -34,7 +43,7 @@ class _ControlScreenState extends State<ControlScreen> {
   /// personalizado usa los 4). Tocar un círculo lo pinta con el color
   /// actual de la rueda.
   final List<Color> _showColors = [
-    Colors.red,
+    _red,
     Colors.blue,
     Colors.green,
     const Color(0xFFFF00FF),
@@ -92,6 +101,20 @@ class _ControlScreenState extends State<ControlScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _togglePower() async {
+    await _run('encendido', () async {
+      if (_isOn) {
+        await _engine.stop();
+        await ble.powerOff();
+        setState(() => _isOn = false);
+      } else {
+        await ble.powerOn();
+        await ble.setRgb(_color.red, _color.green, _color.blue);
+        setState(() => _isOn = true);
+      }
+    });
+  }
+
   Future<void> _startShow(LightMode mode) async {
     if (mode == LightMode.music) {
       final status = await Permission.microphone.request();
@@ -99,7 +122,11 @@ class _ControlScreenState extends State<ControlScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('El modo música necesita permiso de micrófono.'),
+              content: Text(
+                'El modo música necesita permiso de micrófono para '
+                'escuchar el ritmo y mover la luz. Actívalo en los '
+                'ajustes de la app.',
+              ),
             ),
           );
         }
@@ -121,528 +148,623 @@ class _ControlScreenState extends State<ControlScreen> {
     final showRunning = _engine.isRunning;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: const BoxDecoration(
-                color: Color(0xFFE53935),
-                shape: BoxShape.circle,
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(
+                ble: ble,
+                onDisconnect: () async {
+                  await _engine.stop();
+                  await ble.disconnect();
+                },
               ),
-              child: const Icon(Icons.lightbulb, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 8),
-            const Text('NachiGlow'),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.bluetooth_disabled),
-            tooltip: 'Desconectar',
-            onPressed: () async {
-              await _engine.stop();
-              await ble.disconnect();
-            },
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _StatusChip(ble: ble),
-            const SizedBox(height: 20),
-            // Botón grande de encendido con el color actual.
-            Center(
-              child: GestureDetector(
-                onTap: _busyAction != null
-                    ? null
-                    : () => _run('encendido', () async {
-                          if (_isOn) {
-                            await _engine.stop();
-                            await ble.powerOff();
-                            setState(() => _isOn = false);
-                          } else {
-                            await ble.powerOn();
-                            setState(() => _isOn = true);
-                          }
-                        }),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  width: 120,
-                  height: 120,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _isOn ? _color : Colors.grey.shade800,
-                    boxShadow: _isOn
-                        ? [
-                            BoxShadow(
-                              color: _color.withOpacity(0.5),
-                              blurRadius: 32,
-                              spreadRadius: 4,
-                            ),
-                          ]
-                        : [],
-                  ),
-                  child: Icon(
-                    _isOn ? Icons.lightbulb : Icons.lightbulb_outline,
-                    size: 48,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Center(
-              child: Text(
-                _isOn ? 'Encendido' : 'Apagado',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            // Rueda de color.
-            const Text(
-              'Color',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            ColorPicker(
-              pickerColor: _color,
-              onColorChanged: (c) {
-                setState(() {
-                  _color = c;
-                  _isOn = true;
-                });
-                // Enviar en vivo, con una pequeña espera para no
-                // saturar el Bluetooth mientras se arrastra.
-                _colorDebounce?.cancel();
-                _colorDebounce =
-                    Timer(const Duration(milliseconds: 120), () {
-                  ble
-                      .setRgb(c.red, c.green, c.blue)
-                      .catchError((_) {});
-                });
-              },
-              enableAlpha: false,
-              labelTypes: const [],
-              paletteType: PaletteType.hueWheel,
-              hexInputController: null,
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _busyAction != null
-                  ? null
-                  : () => _run('color', () async {
-                        await ble.setRgb(_color.red, _color.green, _color.blue);
-                      }),
-              child: const Text('Aplicar color'),
-            ),
-            const SizedBox(height: 20),
-            // Colores preset.
-            const Text(
-              'Colores preset',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: List.generate(28, (i) {
-                final hue = (i * 360 / 28) % 360;
-                final c = HSVColor.fromAHSV(1, hue, 0.9, 0.95).toColor();
-                return GestureDetector(
-                  onTap: _busyAction != null
-                      ? null
-                      : () => _run('color preset', () async {
-                            await ble.setPreset(i);
-                            setState(() {
-                              _color = c;
-                              _isOn = true;
-                            });
-                          }),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white24),
+              const SizedBox(height: 26),
+              // Orbe luminoso: refleja color y encendido, toca para
+              // prender o apagar.
+              Center(
+                  child: _HeroOrb(
+                      color: _color,
+                      isOn: _isOn,
+                      onTap: _busyAction != null ? null : _togglePower)),
+              const SizedBox(height: 14),
+              Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: Text(
+                    _isOn ? 'Encendido' : 'Apagado',
+                    key: ValueKey(_isOn),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 2.4,
+                      color: _isOn ? Colors.white : Colors.white38,
                     ),
                   ),
-                );
-              }),
-            ),
-            const SizedBox(height: 20),
-            // Brillo.
-            const Text(
-              'Brillo',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            Row(
-              children: [
-                const Icon(Icons.brightness_low, size: 20),
-                Expanded(
-                  child: Slider(
-                    value: _brightness,
-                    min: 0,
-                    max: 10,
-                    divisions: 10,
-                    label: '${_brightness.toInt()}',
-                    onChanged: (v) => setState(() => _brightness = v),
-                    onChangeEnd: (_) => _run(
-                        'brillo', () => ble.setBrightness(_brightness.toInt())),
-                  ),
                 ),
-                const Icon(Icons.brightness_high, size: 20),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 28,
-                  child: Text(
-                    '${_brightness.toInt()}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
+              ),
+              const SizedBox(height: 28),
+              const _SectionTitle('Color'),
+              const SizedBox(height: 10),
+              _GlassCard(
+                child: ColorPicker(
+                  pickerColor: _color,
+                  onColorChanged: (c) {
+                    setState(() {
+                      _color = c;
+                      _isOn = true;
+                      _selectedPreset = null;
+                    });
+                    // Enviar en vivo, con una pequeña espera para no
+                    // saturar el Bluetooth mientras se arrastra.
+                    _colorDebounce?.cancel();
+                    _colorDebounce =
+                        Timer(const Duration(milliseconds: 120), () {
+                      ble.setRgb(c.red, c.green, c.blue).catchError((_) {});
+                    });
+                  },
+                  enableAlpha: false,
+                  labelTypes: const [],
+                  paletteType: PaletteType.hueWheel,
+                  hexInputController: null,
                 ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            // Modos de efecto del lightstick (comando A4 nativo).
-            const Text(
-              'Modos de efecto',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _ModeChip(
-                  label: 'Party',
-                  icon: Icons.celebration,
-                  busy: _busyAction != null,
-                  onTap: () => _run('modo', () async {
-                    await ble.setMode(NachimbongBle.modeParty);
-                    setState(() => _isOn = true);
+              ),
+              const SizedBox(height: 22),
+              const _SectionTitle('Colores preset'),
+              const SizedBox(height: 10),
+              _GlassCard(
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: List.generate(28, (i) {
+                    final hue = (i * 360 / 28) % 360;
+                    final c = HSVColor.fromAHSV(1, hue, 0.9, 0.95).toColor();
+                    return _GlossyDot(
+                      color: c,
+                      selected: _selectedPreset == i,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _run('color preset', () async {
+                                await ble.setPreset(i);
+                                setState(() {
+                                  _color = c;
+                                  _isOn = true;
+                                  _selectedPreset = i;
+                                });
+                              }),
+                    );
                   }),
                 ),
-                _ModeChip(
-                  label: 'Therapy',
-                  icon: Icons.spa,
-                  busy: _busyAction != null,
-                  onTap: () => _run(
-                      'modo', () => ble.setMode(NachimbongBle.modeTherapy)),
-                ),
-                _ModeChip(
-                  label: 'Candle',
-                  icon: Icons.local_fire_department,
-                  busy: _busyAction != null,
-                  onTap: () =>
-                      _run('modo', () => ble.setMode(NachimbongBle.modeCandle)),
-                ),
-                _ModeChip(
-                  label: 'Two Color',
-                  icon: Icons.gradient,
-                  busy: _busyAction != null,
-                  onTap: () => _run(
-                      'modo', () => ble.setMode(NachimbongBle.modeTwoColor)),
-                ),
-                _ModeChip(
-                  label: 'Rainbow',
-                  icon: Icons.looks,
-                  busy: _busyAction != null,
-                  onTap: () => _run(
-                      'modo', () => ble.setMode(NachimbongBle.modeRainbow)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            // -------- Modos de luz (shows personalizados) --------
-            const Text(
-              'Modos de luz',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Shows como los teclados gamer: elige un modo y la app manda '
-              'los colores sola.',
-              style: TextStyle(color: Colors.white60, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _ShowChip(
-                  label: 'Fijo',
-                  icon: Icons.circle,
-                  selected: showMode == LightMode.fixed,
-                  onTap: () => _startShow(LightMode.fixed),
-                ),
-                _ShowChip(
-                  label: 'Degradado',
-                  icon: Icons.blur_linear,
-                  selected: showMode == LightMode.gradient,
-                  onTap: () => _startShow(LightMode.gradient),
-                ),
-                _ShowChip(
-                  label: 'Arcoíris',
-                  icon: Icons.looks,
-                  selected: showMode == LightMode.rainbow,
-                  onTap: () => _startShow(LightMode.rainbow),
-                ),
-                _ShowChip(
-                  label: 'Respiración',
-                  icon: Icons.air,
-                  selected: showMode == LightMode.breathing,
-                  onTap: () => _startShow(LightMode.breathing),
-                ),
-                _ShowChip(
-                  label: 'Estrobo',
-                  icon: Icons.flash_on,
-                  selected: showMode == LightMode.strobe,
-                  onTap: () => _startShow(LightMode.strobe),
-                ),
-                _ShowChip(
-                  label: 'Personalizado',
-                  icon: Icons.palette,
-                  selected: showMode == LightMode.custom,
-                  onTap: () => _startShow(LightMode.custom),
-                ),
-                _ShowChip(
-                  label: 'Música',
-                  icon: Icons.music_note,
-                  selected: showMode == LightMode.music,
-                  onTap: () => _startShow(LightMode.music),
-                ),
-              ],
-            ),
-            // Colores del show (degradado: 2, personalizado: 4).
-            if (showMode == LightMode.gradient ||
-                showMode == LightMode.custom) ...[
-              const SizedBox(height: 16),
-              Text(
-                showMode == LightMode.gradient
-                    ? 'Colores del degradado (toca uno para pintarlo con el color de la rueda)'
-                    : 'Colores del show (toca uno para pintarlo con el color de la rueda)',
-                style: const TextStyle(color: Colors.white60, fontSize: 13),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (var i = 0;
-                      i < (showMode == LightMode.gradient ? 2 : 4);
-                      i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _showColors[i] = _color;
-                            if (showMode == LightMode.gradient ||
-                                showMode == LightMode.custom) {
-                              _engine.colors = List.of(_showColors);
-                            }
-                          });
-                        },
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: _showColors[i],
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                        ),
+              const SizedBox(height: 22),
+              const _SectionTitle('Brillo'),
+              const SizedBox(height: 10),
+              _GlassCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.brightness_low,
+                        size: 20, color: Colors.white54),
+                    Expanded(
+                      child: _RedSlider(
+                        value: _brightness,
+                        min: 0,
+                        max: 10,
+                        divisions: 10,
+                        label: '${_brightness.toInt()}',
+                        onChanged: (v) => setState(() => _brightness = v),
+                        onChangeEnd: (_) => _run('brillo',
+                            () => ble.setBrightness(_brightness.toInt())),
                       ),
                     ),
-                ],
-              ),
-            ],
-            // Fundido o salto (solo personalizado).
-            if (showMode == LightMode.custom) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Text('Fundido'),
-                  Switch(
-                    value: _fade,
-                    onChanged: (v) {
-                      setState(() => _fade = v);
-                      _engine.fade = v;
-                    },
-                  ),
-                  const Text('Salto', style: TextStyle(color: Colors.white60)),
-                ],
-              ),
-            ],
-            // Velocidad (todos los shows animados menos fijo).
-            if (showMode != null && showMode != LightMode.fixed) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Text('Velocidad'),
-                  Expanded(
-                    child: Slider(
-                      value: _speed,
-                      min: 0.5,
-                      max: 3.0,
-                      divisions: 5,
-                      label: '${_speed.toStringAsFixed(1)}x',
-                      onChanged: (v) {
-                        setState(() => _speed = v);
-                        _engine.speed = v;
-                      },
+                    const Icon(Icons.brightness_high,
+                        size: 20, color: Colors.white54),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 26,
+                      child: Text(
+                        '${_brightness.toInt()}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 40,
-                    child: Text(
-                      '${_speed.toStringAsFixed(1)}x',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ],
-            // Indicador de música escuchando.
-            if (showMode == LightMode.music) ...[
-              const SizedBox(height: 8),
-              Card(
-                color: const Color(0xFF2A1215),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+              const SizedBox(height: 22),
+              const _SectionTitle('Modos de efecto'),
+              const SizedBox(height: 10),
+              _GlassCard(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _Pill(
+                      label: 'Party',
+                      icon: Icons.celebration,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _run('modo', () async {
+                                await ble.setMode(NachimbongBle.modeParty);
+                                setState(() => _isOn = true);
+                              }),
+                    ),
+                    _Pill(
+                      label: 'Therapy',
+                      icon: Icons.spa,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _run('modo', () async {
+                                await ble.setMode(NachimbongBle.modeTherapy);
+                                setState(() => _isOn = true);
+                              }),
+                    ),
+                    _Pill(
+                      label: 'Candle',
+                      icon: Icons.local_fire_department,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _run('modo', () async {
+                                await ble.setMode(NachimbongBle.modeCandle);
+                                setState(() => _isOn = true);
+                              }),
+                    ),
+                    _Pill(
+                      label: 'Two Color',
+                      icon: Icons.gradient,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _run('modo', () async {
+                                await ble.setMode(NachimbongBle.modeTwoColor);
+                                setState(() => _isOn = true);
+                              }),
+                    ),
+                    _Pill(
+                      label: 'Rainbow',
+                      icon: Icons.waves,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _run('modo', () async {
+                                await ble.setMode(NachimbongBle.modeRainbow);
+                                setState(() => _isOn = true);
+                              }),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              const _SectionTitle('Modos de luz'),
+              const SizedBox(height: 6),
+              const Text(
+                'Shows como los teclados gamer: elige un modo y la app '
+                'manda los colores sola.',
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              _GlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _Pill(
+                            label: 'Fijo',
+                            icon: Icons.circle,
+                            selected: showMode == LightMode.fixed,
+                            onTap: () => _startShow(LightMode.fixed)),
+                        _Pill(
+                            label: 'Degradado',
+                            icon: Icons.blur_linear,
+                            selected: showMode == LightMode.gradient,
+                            onTap: () => _startShow(LightMode.gradient)),
+                        _Pill(
+                            label: 'Arcoíris',
+                            icon: Icons.waves,
+                            selected: showMode == LightMode.rainbow,
+                            onTap: () => _startShow(LightMode.rainbow)),
+                        _Pill(
+                            label: 'Respiración',
+                            icon: Icons.air,
+                            selected: showMode == LightMode.breathing,
+                            onTap: () => _startShow(LightMode.breathing)),
+                        _Pill(
+                            label: 'Estrobo',
+                            icon: Icons.flash_on,
+                            selected: showMode == LightMode.strobe,
+                            onTap: () => _startShow(LightMode.strobe)),
+                        _Pill(
+                            label: 'Personalizado',
+                            icon: Icons.palette_outlined,
+                            selected: showMode == LightMode.custom,
+                            onTap: () => _startShow(LightMode.custom)),
+                        _Pill(
+                            label: 'Música',
+                            icon: Icons.music_note,
+                            selected: showMode == LightMode.music,
+                            onTap: () => _startShow(LightMode.music)),
+                      ],
+                    ),
+                    if (showMode == LightMode.gradient ||
+                        showMode == LightMode.custom) ...[
+                      const SizedBox(height: 18),
+                      Text(
+                        showMode == LightMode.gradient
+                            ? 'Colores del degradado (toca uno para pintarlo con el color de la rueda)'
+                            : 'Colores del show (toca uno para pintarlo con el color de la rueda)',
+                        style: const TextStyle(
+                            color: Colors.white54, fontSize: 13),
+                      ),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFE53935),
-                              shape: BoxShape.circle,
+                          for (var i = 0;
+                              i < (showMode == LightMode.gradient ? 2 : 4);
+                              i++)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: _GlossyDot(
+                                color: _showColors[i],
+                                size: 46,
+                                selected: true,
+                                onTap: () {
+                                  setState(() {
+                                    _showColors[i] = _color;
+                                    _engine.colors = List.of(_showColors);
+                                  });
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (showMode == LightMode.custom) ...[
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          const Text('Fundido'),
+                          Switch(
+                            value: _fade,
+                            activeColor: _red,
+                            onChanged: (v) {
+                              setState(() => _fade = v);
+                              _engine.fade = v;
+                            },
+                          ),
+                          const Text('Salto',
+                              style: TextStyle(color: Colors.white54)),
+                        ],
+                      ),
+                    ],
+                    if (showMode != null && showMode != LightMode.fixed) ...[
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          const Text('Velocidad'),
+                          Expanded(
+                            child: _RedSlider(
+                              value: _speed,
+                              min: 0.5,
+                              max: 3.0,
+                              divisions: 5,
+                              label: '${_speed.toStringAsFixed(1)}x',
+                              onChanged: (v) {
+                                setState(() => _speed = v);
+                                _engine.speed = v;
+                              },
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _engine.music.isListening
-                                ? 'Escuchando... la luz baila con la música'
-                                : 'El micrófono está apagado',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          SizedBox(
+                            width: 42,
+                            child: Text(
+                              '${_speed.toStringAsFixed(1)}x',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      ListenableBuilder(
-                        listenable: _engine.music,
-                        builder: (context, _) => LinearProgressIndicator(
-                          value: _engine.music.level,
-                          color: const Color(0xFFE53935),
-                          backgroundColor: Colors.white12,
+                    ],
+                    if (showMode == LightMode.music) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _red.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: _red.withOpacity(0.35)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: const BoxDecoration(
+                                    color: _red,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _engine.music.isListening
+                                        ? 'Escuchando... la luz baila con la música'
+                                        : 'El micrófono está apagado',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            ListenableBuilder(
+                              listenable: _engine.music,
+                              builder: (context, _) => ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: _engine.music.level,
+                                  minHeight: 8,
+                                  color: _red,
+                                  backgroundColor: Colors.white12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'El micrófono capta la música del altavoz y '
+                              'el sonido del concierto. Cada golpe cambia '
+                              'de color y el brillo sigue el volumen.',
+                              style: TextStyle(
+                                  color: Colors.white54, fontSize: 12),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'El micrófono capta la música del altavoz y el '
-                        'sonido del concierto. Cada golpe cambia de color '
-                        'y el brillo sigue el volumen.',
-                        style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ],
+                    if (showRunning) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: () => _run('parar', () => _engine.stop()),
+                        icon: const Icon(Icons.stop),
+                        label: const Text('Parar show'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _redLight,
+                          side: BorderSide(color: _red.withOpacity(0.6)),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
               ),
-            ],
-            // Parar show.
-            if (showRunning) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () => _run('parar', () => _engine.stop()),
-                icon: const Icon(Icons.stop),
-                label: const Text('Parar show'),
-              ),
-            ],
-            const SizedBox(height: 20),
-            // Batería.
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.battery_std),
-                title: Text(ble.batteryLevel == null
-                    ? 'Batería: —'
-                    : 'Batería: ${ble.batteryLevel}%'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.refresh),
-                  tooltip: 'Actualizar',
-                  onPressed: _busyAction != null
-                      ? null
-                      : () => _run('batería', () => ble.requestBattery()),
+              const SizedBox(height: 22),
+              _GlassCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.battery_std, color: Colors.white70),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        ble.batteryLevel == null
+                            ? 'Batería: —'
+                            : 'Batería: ${ble.batteryLevel}%',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.refresh),
+                      tooltip: 'Actualizar batería',
+                      onPressed: _busyAction != null
+                          ? null
+                          : () => _run('batería', () => ble.requestBattery()),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextButton.icon(
-              onPressed: () => setState(() => _showLog = !_showLog),
-              icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
-              label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
-            ),
-            if (_showLog) _LogCard(log: ble.log, onClear: ble.clearLog),
-          ],
+              const SizedBox(height: 14),
+              TextButton.icon(
+                onPressed: () => setState(() => _showLog = !_showLog),
+                icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
+                label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
+                style: TextButton.styleFrom(foregroundColor: _redLight),
+              ),
+              if (_showLog) _LogCard(log: ble.log, onClear: ble.clearLog),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.ble});
+/// Encabezado: nombre, estado de conexión y desconectar.
+class _Header extends StatelessWidget {
+  const _Header({required this.ble, required this.onDisconnect});
 
   final NachimbongBle ble;
+  final VoidCallback onDisconnect;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Chip(
-        avatar: const Icon(Icons.bluetooth_connected,
-            size: 18, color: Colors.green),
-        label: Text(ble.device?.platformName ?? 'Stray Kids Light Stick'),
-        backgroundColor: Colors.green.withOpacity(0.15),
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'NachiGlow',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.bluetooth_connected,
+                        size: 15, color: _redLight),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        ble.device?.platformName ?? 'Stray Kids Light Stick',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: Colors.white70),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.05),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white10),
+          ),
+          child: IconButton(
+            icon: const Icon(Icons.bluetooth_disabled),
+            tooltip: 'Desconectar',
+            onPressed: onDisconnect,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Orbe luminoso con el color actual; tocarlo prende o apaga.
+class _HeroOrb extends StatelessWidget {
+  const _HeroOrb(
+      {required this.color, required this.isOn, required this.onTap});
+
+  final Color color;
+  final bool isOn;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        width: 152,
+        height: 152,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            center: const Alignment(-0.35, -0.4),
+            radius: 1.15,
+            colors: isOn
+                ? [
+                    Color.lerp(color, Colors.white, 0.55)!,
+                    color,
+                    Color.lerp(color, Colors.black, 0.45)!,
+                  ]
+                : const [
+                    Color(0xFF2A2A2A),
+                    Color(0xFF161616),
+                    Color(0xFF0A0A0A),
+                  ],
+          ),
+          border: Border.all(
+            color: isOn ? color.withOpacity(0.7) : Colors.white12,
+          ),
+          boxShadow: isOn
+              ? [
+                  BoxShadow(
+                    color: color.withOpacity(0.55),
+                    blurRadius: 48,
+                    spreadRadius: 6,
+                  ),
+                ]
+              : const [],
+        ),
+        child: Icon(
+          Icons.power_settings_new,
+          size: 52,
+          color: isOn ? Colors.white : Colors.white38,
+        ),
       ),
     );
   }
 }
 
-class _ModeChip extends StatelessWidget {
-  const _ModeChip({
-    required this.label,
-    required this.icon,
-    required this.busy,
-    required this.onTap,
-  });
+/// Tarjeta de cristal sobre el negro OLED.
+class _GlassCard extends StatelessWidget {
+  const _GlassCard({required this.child, this.padding});
 
-  final String label;
-  final IconData icon;
-  final bool busy;
-  final VoidCallback onTap;
+  final Widget child;
+  final EdgeInsets? padding;
 
   @override
   Widget build(BuildContext context) {
-    return FilledButton.tonalIcon(
-      onPressed: busy ? null : onTap,
-      icon: Icon(icon),
-      label: Text(label),
+    return Container(
+      padding: padding ?? const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: child,
     );
   }
 }
 
-class _ShowChip extends StatelessWidget {
-  const _ShowChip({
+/// Título de sección en versalitas con espaciado amplio.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 2.2,
+        color: Colors.white54,
+      ),
+    );
+  }
+}
+
+/// Pastilla seleccionable con indicador rojo animado.
+class _Pill extends StatelessWidget {
+  const _Pill({
     required this.label,
     required this.icon,
     required this.selected,
@@ -652,82 +774,237 @@ class _ShowChip extends StatelessWidget {
   final String label;
   final IconData icon;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18),
-          const SizedBox(width: 6),
-          Text(label),
-        ],
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        decoration: BoxDecoration(
+          gradient: selected
+              ? const LinearGradient(colors: [_redLight, _red, _redDeep])
+              : null,
+          color: selected ? null : Colors.white.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? _red.withOpacity(0.8) : Colors.white12,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: _red.withOpacity(0.45),
+                    blurRadius: 18,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : const [],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon,
+                size: 17, color: selected ? Colors.white : Colors.white70),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                color: selected ? Colors.white : Colors.white70,
+              ),
+            ),
+          ],
+        ),
       ),
-      selected: selected,
-      selectedColor: const Color(0xFFE53935),
-      onSelected: (_) => onTap(),
     );
   }
 }
 
-class _LogCard extends StatelessWidget {
+/// Círculo de color con brillo y anillo de selección animado.
+class _GlossyDot extends StatelessWidget {
+  const _GlossyDot({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+    this.size = 38,
+  });
+
+  final Color color;
+  final bool selected;
+  final VoidCallback? onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutBack,
+        scale: selected ? 1.14 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              center: const Alignment(-0.4, -0.45),
+              radius: 1.1,
+              colors: [
+                Color.lerp(color, Colors.white, 0.5)!,
+                color,
+                Color.lerp(color, Colors.black, 0.3)!,
+              ],
+            ),
+            border: Border.all(
+              color: selected ? Colors.white : Colors.white24,
+              width: selected ? 2.4 : 1,
+            ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: color.withOpacity(0.6),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : const [],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Slider con el rojo Nachimbong.
+class _RedSlider extends StatelessWidget {
+  const _RedSlider({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+    this.divisions,
+    this.label,
+    this.onChangeEnd,
+  });
+
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final String? label;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        activeTrackColor: _red,
+        inactiveTrackColor: Colors.white12,
+        thumbColor: _redLight,
+        overlayColor: _red.withOpacity(0.18),
+        valueIndicatorColor: _redDeep,
+        trackHeight: 5,
+      ),
+      child: Slider(
+        value: value,
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: label,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+      ),
+    );
+  }
+}
+
+/// Registro BLE con copiar, borrar y desplazamiento automático.
+class _LogCard extends StatefulWidget {
   const _LogCard({required this.log, required this.onClear});
 
   final List<String> log;
   final VoidCallback onClear;
 
   @override
+  State<_LogCard> createState() => _LogCardState();
+}
+
+class _LogCardState extends State<_LogCard> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(_LogCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.log.length != oldWidget.log.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.copy, size: 20),
-                  tooltip: 'Copiar registro BLE',
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: log.join('\n')),
+    return _GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.copy, size: 20),
+                tooltip: 'Copiar registro BLE',
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: widget.log.join('\n')),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Registro BLE copiado')),
                     );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Registro BLE copiado'),
-                        ),
-                      );
-                    }
-                  },
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  tooltip: 'Borrar registro',
-                  onPressed: onClear,
-                ),
-              ],
-            ),
-            SizedBox(
-              height: 220,
-              child: log.isEmpty
-                  ? const Text('Sin mensajes todavía.')
-                  : ListView.builder(
-                      itemCount: log.length,
-                      itemBuilder: (context, i) => SelectableText(
-                        log[i],
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                        ),
+                  }
+                },
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete_outline, size: 20),
+                tooltip: 'Borrar registro',
+                onPressed: widget.onClear,
+              ),
+            ],
+          ),
+          SizedBox(
+            height: 220,
+            child: widget.log.isEmpty
+                ? const Text('Sin mensajes todavía.',
+                    style: TextStyle(color: Colors.white54))
+                : ListView.builder(
+                    controller: _scroll,
+                    itemCount: widget.log.length,
+                    itemBuilder: (context, i) => SelectableText(
+                      widget.log[i],
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        color: Colors.white70,
                       ),
                     ),
-            ),
-          ],
-        ),
+                  ),
+          ),
+        ],
       ),
     );
   }
