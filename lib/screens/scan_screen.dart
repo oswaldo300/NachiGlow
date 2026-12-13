@@ -71,216 +71,230 @@ class _ScanScreenState extends State<ScanScreen> {
         ble.state == NachimbongState.handshaking ||
         ble.state == NachimbongState.verifyingColor;
 
+    // Alto de la pasarela según la pantalla, para que banner +
+    // tarjetas + estado + lista + registro nunca desborden.
+    final carouselHeight =
+        (MediaQuery.sizeOf(context).height * 0.38).clamp(260, 330).toDouble();
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const _Banner(),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 330,
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: (i) => setState(() => _page = i),
-                children: [
-                  _LightstickCard(
-                    versionLabel: 'V1',
-                    imageUrl: _v1ImageUrl,
-                    footer: isScanning
-                        ? 'Buscando tu lightstick...'
-                        : 'Toca para buscar tu lightstick',
-                    footerIcon: Icons.bluetooth_searching,
-                    highlighted: true,
-                    onTap: _onTapV1,
-                  ),
-                  _LightstickCard(
-                    versionLabel: 'V2',
-                    imageUrl: _v2ImageUrl,
-                    footer: 'Próximamente...',
-                    footerIcon: Icons.hourglass_empty,
-                    highlighted: false,
-                    onTap: _onTapV2,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < 2; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    width: _page == i ? 22 : 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: _page == i
-                          ? const Color(0xFFE53935)
-                          : Colors.white24,
-                      borderRadius: BorderRadius.circular(4),
+        // Todo el cuerpo desplaza: en pantallas bajas se hace scroll
+        // en lugar de marcar overflow.
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _Banner(),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: carouselHeight,
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (i) => setState(() => _page = i),
+                  children: [
+                    _LightstickCard(
+                      versionLabel: 'V1',
+                      imageUrl: _v1ImageUrl,
+                      footer: isScanning
+                          ? 'Buscando tu lightstick...'
+                          : 'Toca para buscar tu lightstick',
+                      footerIcon: Icons.bluetooth_searching,
+                      highlighted: true,
+                      onTap: _onTapV1,
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!widget.permissionsOk)
-                    FilledButton.icon(
-                      onPressed: widget.onRequestPermissions,
-                      icon: const Icon(Icons.bluetooth),
-                      label: const Text('Dar permisos de Bluetooth'),
-                    ),
-                  if (isScanning || isBusy) ...[
-                    const LinearProgressIndicator(
-                      color: Color(0xFFE53935),
-                      backgroundColor: Colors.white12,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      switch (ble.state) {
-                        NachimbongState.scanning =>
-                          'Buscando "Stray Kids Light Stick"... '
-                              'prende el lightstick y acércalo.',
-                        NachimbongState.connecting => 'Conectando...',
-                        NachimbongState.handshaking =>
-                          'Emparejando con el lightstick...',
-                        NachimbongState.verifyingColor =>
-                          'Verificación de color en curso...',
-                        _ => '',
-                      },
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white70),
+                    _LightstickCard(
+                      versionLabel: 'V2',
+                      imageUrl: _v2ImageUrl,
+                      footer: 'Próximamente...',
+                      footerIcon: Icons.hourglass_empty,
+                      highlighted: false,
+                      onTap: _onTapV2,
                     ),
                   ],
-                  if (ble.state == NachimbongState.verifyingColor) ...[
-                    const SizedBox(height: 14),
-                    const Text(
-                      '¿De qué color prendió el lightstick? Toca ese color',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      textAlign: TextAlign.center,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < 2; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      width: _page == i ? 22 : 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: _page == i
+                            ? const Color(0xFFE53935)
+                            : Colors.white24,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (final choice in ble.verificationOptions)
-                          GestureDetector(
-                            onTap: () => ble.submitColorChoice(choice.preset),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: BoxDecoration(
-                                    color: Color(choice.argb),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                        color: Colors.white38, width: 2),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Color(choice.argb)
-                                            .withOpacity(0.6),
-                                        blurRadius: 18,
-                                        spreadRadius: 2,
-                                      ),
-                                    ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!widget.permissionsOk)
+                      FilledButton.icon(
+                        onPressed: widget.onRequestPermissions,
+                        icon: const Icon(Icons.bluetooth),
+                        label: const Text('Dar permisos de Bluetooth'),
+                      ),
+                    if (isScanning || isBusy) ...[
+                      const LinearProgressIndicator(
+                        color: Color(0xFFE53935),
+                        backgroundColor: Colors.white12,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        switch (ble.state) {
+                          NachimbongState.scanning =>
+                            'Buscando "Stray Kids Light Stick"... '
+                                'prende el lightstick y acércalo.',
+                          NachimbongState.connecting => 'Conectando...',
+                          NachimbongState.handshaking =>
+                            'Emparejando con el lightstick...',
+                          NachimbongState.verifyingColor =>
+                            'Verificación de color en curso...',
+                          _ => '',
+                        },
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ],
+                    if (ble.state == NachimbongState.verifyingColor) ...[
+                      const SizedBox(height: 14),
+                      const Text(
+                        '¿De qué color prendió el lightstick? Toca ese color',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          for (final choice in ble.verificationOptions)
+                            GestureDetector(
+                              onTap: () => ble.submitColorChoice(choice.preset),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 64,
+                                    height: 64,
+                                    decoration: BoxDecoration(
+                                      color: Color(choice.argb),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                          color: Colors.white38, width: 2),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Color(choice.argb)
+                                              .withOpacity(0.6),
+                                          blurRadius: 18,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(choice.name),
-                              ],
+                                  const SizedBox(height: 6),
+                                  Text(choice.name),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (ble.state == NachimbongState.error &&
+                        ble.error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        ble.error!,
+                        style: const TextStyle(color: Colors.redAccent),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Dispositivos encontrados',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (ble.scanResults.isEmpty)
+                const SizedBox(
+                  height: 90,
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 32),
+                      child: Text(
+                        'Nada por aquí todavía. Prende tu lightstick '
+                        'y toca la tarjeta V1 para buscarlo.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white54),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: ble.scanResults.length,
+                  itemBuilder: (context, i) {
+                    final result = ble.scanResults[i];
+                    return _DeviceTile(
+                      result: result,
+                      enabled: !isBusy,
+                      onTap: () => ble.connect(result.device),
+                    );
+                  },
+                ),
+              TextButton.icon(
+                onPressed: () => setState(() => _showLog = !_showLog),
+                icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
+                label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
+              ),
+              if (_showLog)
+                Container(
+                  height: 150,
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF121212),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: ble.log.isEmpty
+                      ? const Text('Sin mensajes todavía.',
+                          style: TextStyle(color: Colors.white54))
+                      : ListView.builder(
+                          itemCount: ble.log.length,
+                          itemBuilder: (context, i) => Text(
+                            ble.log[i],
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: Colors.white70,
                             ),
                           ),
-                      ],
-                    ),
-                  ],
-                  if (ble.state == NachimbongState.error &&
-                      ble.error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      ble.error!,
-                      style: const TextStyle(color: Colors.redAccent),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Dispositivos encontrados',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ble.scanResults.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 32),
-                        child: Text(
-                          'Nada por aquí todavía. Prende tu lightstick '
-                          'y toca la tarjeta V1 para buscarlo.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white54),
                         ),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: ble.scanResults.length,
-                      itemBuilder: (context, i) {
-                        final result = ble.scanResults[i];
-                        return _DeviceTile(
-                          result: result,
-                          enabled: !isBusy,
-                          onTap: () => ble.connect(result.device),
-                        );
-                      },
-                    ),
-            ),
-            TextButton.icon(
-              onPressed: () => setState(() => _showLog = !_showLog),
-              icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
-              label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
-            ),
-            if (_showLog)
-              Container(
-                height: 150,
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF121212),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white12),
                 ),
-                child: ble.log.isEmpty
-                    ? const Text('Sin mensajes todavía.',
-                        style: TextStyle(color: Colors.white54))
-                    : ListView.builder(
-                        itemCount: ble.log.length,
-                        itemBuilder: (context, i) => Text(
-                          ble.log[i],
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ),
-              ),
-          ],
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
