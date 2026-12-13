@@ -160,9 +160,11 @@ class NachimbongBle extends ChangeNotifier {
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 1;
 
-  /// Último brillo aplicado (0-10). Se reaplica después de cada
-  /// cambio de color, como hace doLedOn en la app oficial
-  /// (A5 seguido de A3).
+  /// Último brillo aplicado (0-10). Se reaplica tras preset y
+  /// encendido (A5 seguido de A3, como doLedOn en la oficial),
+  /// pero NO tras RGB: en vivo el A3 justo después del A9 parecía
+  /// regresar el stick al color preset y tapar el color de la
+  /// rueda, así que tras A9 no se manda nada más.
   int _lastBrightness = 10;
 
   /// Último color RGB aplicado, para reaplicarlo tras encender.
@@ -871,7 +873,6 @@ class NachimbongBle extends ChangeNotifier {
       try {
         _logLine('→ Color RGB (${rgb[0]}, ${rgb[1]}, ${rgb[2]})');
         await _write([0xFF, 0xA9, 0x03, rgb[0], rgb[1], rgb[2], 0xFF]);
-        _scheduleBrightnessReapply();
         completer?.complete();
       } catch (e) {
         completer?.completeError(e);
@@ -881,30 +882,9 @@ class NachimbongBle extends ChangeNotifier {
     });
   }
 
-  Timer? _brightnessReapplyTimer;
-
-  /// Reaplica el brillo 350 ms después del último RGB: si el A9
-  /// reinicia el brillo interno del stick, el color no queda
-  /// invisible. Se reprograma con cada color nuevo, así la rueda
-  /// no genera una inundación de A3.
-  void _scheduleBrightnessReapply() {
-    _brightnessReapplyTimer?.cancel();
-    _brightnessReapplyTimer =
-        Timer(const Duration(milliseconds: 350), () async {
-      _brightnessReapplyTimer = null;
-      if (_state != NachimbongState.connected) return;
-      try {
-        _logLine('→ Reaplicar brillo $_lastBrightness tras RGB');
-        await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
-      } catch (_) {}
-    });
-  }
-
   /// Descarta el RGB pendiente: un comando más nuevo (encender,
   /// apagar, preset, modo) manda sobre el color en espera.
   void _cancelPendingRgb() {
-    _brightnessReapplyTimer?.cancel();
-    _brightnessReapplyTimer = null;
     _rgbFlushTimer?.cancel();
     _rgbFlushTimer = null;
     _pendingRgb = null;
