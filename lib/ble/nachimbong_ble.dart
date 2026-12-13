@@ -205,6 +205,17 @@ class NachimbongBle extends ChangeNotifier {
   /// keep-alive se calla para no pelear con el motor (sus envíos
   /// ya son la actividad que mantiene vivo al stick).
   bool _showActive = false;
+
+  /// Diagnóstico por preset: en vivo los presets cálidos (1 Rojo,
+  /// 5 Amarillo, 25 Fucsia; todos R=255) quedan SIN ACK y el stick
+  /// se desconecta, mientras los fríos (10, 16, 20; R=0) responden
+  /// bien. Conteo ACK/SIN ACK por preset en esta sesión de la app.
+  final Map<int, ({int ack, int sinAck})> _presetAckCounts = {};
+
+  /// Preset que quedó SIN ACK con variante 02: en la siguiente
+  /// conexión exitosa se reintenta UNA vez con variante 01
+  /// (experimento, sin bucle) y se registra el resultado.
+  int? _pendingVariantExperiment;
   void setShowActive(bool active) => _showActive = active;
 
   /// Registro visible desde el motor de efectos.
@@ -449,6 +460,7 @@ class NachimbongBle extends ChangeNotifier {
     // Batería por el servicio estándar 180f/2a19 (lectura +
     // notificaciones). Sin tramas B2: nunca respondieron en vivo.
     await _initBattery();
+    await _runVariantExperiment();
 
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
@@ -499,7 +511,7 @@ class NachimbongBle extends ChangeNotifier {
       final preset = _currentPresetSent ?? _lastPreset;
       try {
         _logLine('Keep-alive (5 s): reaplicar preset $preset (variante 02)');
-        await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
+        await _sendPresetFrame(preset);
       } catch (e) {
         _logLine('Keep-alive de preset falló: $e');
       }
@@ -757,7 +769,7 @@ class NachimbongBle extends ChangeNotifier {
     _setState(NachimbongState.verifyingColor);
     _logLine('Verificación de color: el lightstick va a prender de un '
         'color, toca ese color en pantalla.');
-    await _write([0xFF, 0xA5, 0x02, target.preset, 0x02, 0xFF]);
+    await _sendPresetFrame(target.preset, queueExperiment: false);
 
     final chosen = await _colorCompleter!.future.timeout(
       const Duration(seconds: 120),
@@ -1033,7 +1045,7 @@ class NachimbongBle extends ChangeNotifier {
     _fixedPresetMode = true;
     _currentPresetSent = p;
     _logLine('→ Encender LED (preset $p, variante 02)');
-    await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x02, 0xFF]);
+    await _sendPresetFrame(p);
   }
 
   /// Apaga el LED.
@@ -1114,8 +1126,7 @@ class NachimbongBle extends ChangeNotifier {
       // atoraba la cola segundos y los TX salían tarde en ráfaga.
       // La trama queda encolada en serie y el completer se libera
       // ya; un fallo de escritura solo se registra.
-      _write([0xFF, 0xA5, 0x02, pending.preset & 0xFF, 0x02, 0xFF])
-          .catchError((Object e) {
+      _sendPresetFrame(pending.preset).catchError((Object e) {
         _logLine('Escritura de color falló: $e');
       });
       completer?.complete();
@@ -1149,7 +1160,7 @@ class NachimbongBle extends ChangeNotifier {
     // Variante 02: la única que ha prendido color en vivo (ver
     // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
     _logLine('→ Color preset $index (variante 02)');
-    await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x02, 0xFF]);
+    await _sendPresetFrame(index);
   }
 
   /// Brillo 0-10 elegido en la UI. NO manda trama: el A3 nunca
@@ -1173,18 +1184,21 @@ class NachimbongBle extends ChangeNotifier {
   /// pausa de 100 ms entre cada una, nunca en paralelo. La pausa
   /// era de 40 ms; se subió porque las caídas llegaban segundos
   /// después de ráfagas de comandos.
-  Future<void> _write(List<int> bytes) {
+  /// true si la escritura recibió ACK de GATT; false si quedó
+  /// SIN ACK (timeout de 2 s).
+  Future<bool> _write(List<int> bytes) {
     final task = _writeChain.then((_) async {
-      await _writeNow(bytes);
+      final acked = await _writeNow(bytes);
       await Future.delayed(const Duration(milliseconds: 100));
+      return acked;
     });
     // La cadena sigue aunque esta escritura falle; el error sí llega
     // a quien llamó a _write.
-    _writeChain = task.catchError((_) {});
+    _writeChain = task.then<void>((_) {}, onError: (_) {});
     return task;
   }
 
-  Future<void> _writeNow(List<int> bytes) async {
+  Future<bool> _writeNow(List<int> bytes) async {
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
     // Escritura CON respuesta, como la app oficial:
@@ -1213,9 +1227,54 @@ class NachimbongBle extends ChangeNotifier {
           .write(bytes, withoutResponse: withoutResponse)
           .timeout(const Duration(seconds: 2));
       _logLine('→ TX: ${_hex(bytes)} ($kind, ${watch.elapsedMilliseconds} ms)');
+      return true;
     } on TimeoutException {
       _logLine('→ TX: ${_hex(bytes)} ($kind, SIN ACK en 2000 ms; '
           'la cola sigue)');
+      return false;
+    }
+  }
+
+  /// Manda un preset A5 y registra el conteo ACK/SIN ACK de ese
+  /// preset en la sesión. Si queda SIN ACK con variante 02, lo
+  /// recuerda para el experimento de variante 01 en la siguiente
+  /// conexión (una sola vez, sin bucle).
+  Future<bool> _sendPresetFrame(int preset,
+      {int variant = 0x02, bool queueExperiment = true}) async {
+    final acked =
+        await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
+    final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
+    _presetAckCounts[preset] = acked
+        ? (ack: counts.ack + 1, sinAck: counts.sinAck)
+        : (ack: counts.ack, sinAck: counts.sinAck + 1);
+    final updated = _presetAckCounts[preset]!;
+    _logLine('Preset $preset (${presets[preset].name}): '
+        '${acked ? 'ACK' : 'SIN ACK'} · sesión ACK ${updated.ack}, '
+        'SIN ACK ${updated.sinAck}');
+    if (!acked && variant == 0x02 && queueExperiment) {
+      _pendingVariantExperiment = preset;
+      _logLine('Preset $preset SIN ACK: en la siguiente conexión '
+          'se probará una vez con variante 01.');
+    }
+    return acked;
+  }
+
+  /// Experimento de un solo intento: tras una conexión exitosa,
+  /// si un preset quedó SIN ACK con variante 02, reintentarlo con
+  /// variante 01 y registrar si responde. No se repite.
+  Future<void> _runVariantExperiment() async {
+    final preset = _pendingVariantExperiment;
+    if (preset == null) return;
+    _pendingVariantExperiment = null;
+    _logLine('Experimento variante 01 preset $preset '
+        '(${presets[preset].name}): reintentando una vez...');
+    try {
+      final acked =
+          await _sendPresetFrame(preset, variant: 0x01, queueExperiment: false);
+      _logLine('Experimento variante 01 preset $preset: '
+          '${acked ? 'ACK (respondió)' : 'SIN ACK (tampoco respondió)'}');
+    } catch (e) {
+      _logLine('Experimento variante 01 preset $preset: falló ($e)');
     }
   }
 
