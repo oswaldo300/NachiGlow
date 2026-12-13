@@ -78,11 +78,9 @@ class _ControlScreenState extends State<ControlScreen> {
     ble.addListener(_onBleChange);
     // El motor de shows NO arranca solo: el modo por defecto es
     // color fijo y el timer solo corre si el usuario elige un show.
-    // El encendido tras el handshake ya lo hizo el servicio BLE;
-    // aquí solo se refresca la batería para no duplicar comandos.
-    Future.microtask(() {
-      ble.requestBattery().catchError((_) {});
-    });
+    // El encendido tras el handshake ya lo hizo el servicio BLE y
+    // aquí no se manda ningún comando extra (el B2 de batería
+    // nunca respondió; la UI muestra "Batería: —").
   }
 
   @override
@@ -581,13 +579,6 @@ class _ControlScreenState extends State<ControlScreen> {
                             : 'Batería: ${ble.batteryLevel}%',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.refresh),
-                      tooltip: 'Actualizar batería',
-                      onPressed: _busyAction != null
-                          ? null
-                          : () => _run('batería', () => ble.requestBattery()),
                     ),
                   ],
                 ),

@@ -183,10 +183,6 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('Verificación de color forzada para la próxima conexión.');
   }
 
-  /// Temporizador de keep-alive: pide batería cada 25 s para que el
-  /// enlace no se duerma ni se caiga por inactividad.
-  Timer? _keepAliveTimer;
-
   /// Reaplica el preset fijo cada 20 s: la variante A5 con último
   /// byte 02 es la de verificación (preview) y podría apagarse sola
   /// tras un tiempo; reaplicarla evita que el color se apague.
@@ -216,12 +212,15 @@ class NachimbongBle extends ChangeNotifier {
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 1;
 
-  /// Último brillo aplicado (0-10). Se reaplica tras preset y
-  /// encendido (A5 seguido de A3, como doLedOn en la oficial),
-  /// pero NO tras RGB: en vivo el A3 justo después del A9 parecía
-  /// regresar el stick al color preset y tapar el color de la
-  /// rueda, así que tras A9 no se manda nada más.
+  /// Último brillo elegido (0-10).
   int _lastBrightness = 10;
+
+  /// Último brillo que de verdad salió por A3 en esta conexión.
+  /// Tras preset y encendido solo se reaplica si cambió: cada
+  /// escritura extra es presión sobre un enlace que ya se ha caído
+  /// segundos después de tocar un preset. null = aún no sale en
+  /// esta conexión, así que el primer encendido sí lo manda.
+  int? _lastBrightnessSent;
 
   /// Último color RGB aplicado, para reaplicarlo tras encender.
   List<int> _lastRgb = const [0xE0, 0x11, 0x3A];
@@ -337,7 +336,10 @@ class NachimbongBle extends ChangeNotifier {
       if (_intentionalDisconnect || _reconnecting) return;
       if (_state == NachimbongState.connected) {
         // Caída inesperada ya conectado: reconectar solo.
-        _logLine('Se perdió la conexión con el lightstick.');
+        final reason = device.disconnectReason;
+        _logLine('Se perdió la conexión con el lightstick.'
+            '${reason == null ? '' : ' Motivo: código ${reason.code}'
+                '${reason.description == null ? '' : ' (${reason.description})'}'}');
         _failPending();
         _scheduleReconnect();
       } else if (_state != NachimbongState.disconnected &&
@@ -425,29 +427,18 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('Handshake listo. Prendiendo el lightstick...');
     await Future.delayed(const Duration(seconds: 1));
     await powerOn();
-    try {
-      await requestBattery();
-    } catch (e) {
-      _logLine('No se pudo pedir la batería: $e');
-    }
+    // Sin pedir batería: el B2 nunca respondió en vivo y cada
+    // escritura extra es presión sobre el enlace.
 
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
     _startKeepAlive();
   }
 
-  /// Keep-alive: cada 25 s pide la batería. Mantiene vivo el enlace
-  /// y de paso actualiza el nivel en pantalla.
+  /// Keep-alive de preset fijo cada 20 s. (El sondeo de batería
+  /// B2 cada 25 s se quitó: nunca respondió en vivo y solo metía
+  /// presión de escritura antes de las desconexiones.)
   void _startKeepAlive() {
-    _keepAliveTimer?.cancel();
-    _keepAliveTimer = Timer.periodic(const Duration(seconds: 25), (_) async {
-      if (_state != NachimbongState.connected) return;
-      try {
-        await requestBattery();
-      } catch (e) {
-        _logLine('Keep-alive falló: $e');
-      }
-    });
     // Precaución: la variante A5 02 (preview de verificación) es la
     // única que ha prendido un color en vivo y podría tener apagado
     // automático. En preset fijo con LED encendido se reaplica cada
@@ -573,8 +564,6 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   void _stopKeepAlive() {
-    _keepAliveTimer?.cancel();
-    _keepAliveTimer = null;
     _presetKeepAliveTimer?.cancel();
     _presetKeepAliveTimer = null;
   }
@@ -937,6 +926,8 @@ class NachimbongBle extends ChangeNotifier {
     _rxChar = null;
     _txChar = null;
     _batteryLevel = null;
+    _lastBrightnessSent = null;
+    _currentPresetSent = null;
     _verificationOptions = [];
   }
 
@@ -997,9 +988,17 @@ class NachimbongBle extends ChangeNotifier {
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = p;
-    _logLine('→ Encender LED (preset $p, variante 02) + brillo '
-        '$_lastBrightness');
+    _logLine('→ Encender LED (preset $p, variante 02)'
+        '${_lastBrightnessSent == _lastBrightness ? '' : ' + brillo $_lastBrightness'}');
     await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x02, 0xFF]);
+    await _sendBrightnessIfChanged();
+  }
+
+  /// Manda el A3 solo si el brillo cambió desde la última vez que
+  /// salió en esta conexión.
+  Future<void> _sendBrightnessIfChanged() async {
+    if (_lastBrightnessSent == _lastBrightness) return;
+    _lastBrightnessSent = _lastBrightness;
     await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
   }
 
@@ -1111,16 +1110,17 @@ class NachimbongBle extends ChangeNotifier {
     _currentPresetSent = index;
     // Variante 02: la única que ha prendido color en vivo (ver
     // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
-    _logLine('→ Color preset $index (variante 02) + brillo '
-        '$_lastBrightness');
+    _logLine('→ Color preset $index (variante 02)'
+        '${_lastBrightnessSent == _lastBrightness ? '' : ' + brillo $_lastBrightness'}');
     await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x02, 0xFF]);
-    await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
+    await _sendBrightnessIfChanged();
   }
 
   /// Brillo 0-10 (10 = máximo).
   Future<void> setBrightness(int level) async {
     final l = level.clamp(0, 10);
     _lastBrightness = l;
+    _lastBrightnessSent = l;
     _logLine('→ Brillo $l');
     await _write([0xFF, 0xA3, 0x01, l, 0xFF]);
   }
@@ -1144,11 +1144,6 @@ class NachimbongBle extends ChangeNotifier {
     await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
   }
 
-  /// Pide el nivel de batería (responde por notificación B2).
-  Future<void> requestBattery() async {
-    await _write([0xFF, 0xB2, 0x00, 0xFF]);
-  }
-
   /// Reinicia el lightstick.
   Future<void> reset() async {
     await _write([0xFF, 0xB3, 0x00, 0xFF]);
@@ -1157,11 +1152,13 @@ class NachimbongBle extends ChangeNotifier {
   // ---------------- Utilidades ----------------
 
   /// Encola la trama: todas las escrituras salen en serie con una
-  /// pausa de 40 ms entre cada una, nunca en paralelo.
+  /// pausa de 100 ms entre cada una, nunca en paralelo. La pausa
+  /// era de 40 ms; se subió porque las caídas llegaban segundos
+  /// después de ráfagas de comandos.
   Future<void> _write(List<int> bytes) {
     final task = _writeChain.then((_) async {
       await _writeNow(bytes);
-      await Future.delayed(const Duration(milliseconds: 40));
+      await Future.delayed(const Duration(milliseconds: 100));
     });
     // La cadena sigue aunque esta escritura falle; el error sí llega
     // a quien llamó a _write.
