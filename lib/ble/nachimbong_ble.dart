@@ -131,6 +131,18 @@ class NachimbongBle extends ChangeNotifier {
   /// enlace no se duerma ni se caiga por inactividad.
   Timer? _keepAliveTimer;
 
+  /// Reaplica el preset fijo cada 20 s: la variante A5 con último
+  /// byte 02 es la de verificación (preview) y podría apagarse sola
+  /// tras un tiempo; reaplicarla evita que el color se apague.
+  Timer? _presetKeepAliveTimer;
+
+  /// LED encendido según el último comando de control.
+  bool _ledOn = false;
+
+  /// true cuando el color actual es un preset fijo (no RGB, no
+  /// show, no modo de efecto): solo ahí reaplica el keep-alive.
+  bool _fixedPresetMode = false;
+
   /// true mientras corre el ciclo de reconexión automática.
   bool _reconnecting = false;
 
@@ -338,19 +350,12 @@ class NachimbongBle extends ChangeNotifier {
     // Darle un respiro al stick tras el AD antes del primer comando
     // de control: mandar todo pegado hacía que ignorara el encendido
     // y quedara apagado tras el destello azul de conexión.
-    // La app oficial solo activa el CCCD en TX (92a5); en RX
-    // (92a4) solo marca setCharacteristicNotification local antes
-    // de escribir, nunca escribe su CCCD. Nosotros lo activamos
-    // para el handshake (las respuestas llegan por 92a4), pero lo
-    // apagamos antes de controlar para espejar el flujo oficial:
-    // con el CCCD de 92a4 activo el stick ignoraba los comandos
-    // de color. La escucha local sigue abierta por si responde.
-    try {
-      await _rxChar!.setNotifyValue(false);
-      _logLine('CCCD de 92a4 apagado (como la app oficial).');
-    } catch (e) {
-      _logLine('No se pudo apagar el CCCD de 92a4: $e');
-    }
+    // Las notificaciones de 92a4 y 92a5 quedan ACTIVAS toda la
+    // conexión: en vivo todas las respuestas (B4, B7, AD, A5, A2)
+    // llegaron por 92a4, y al apagar su CCCD dejaron de llegar
+    // (incluida la batería B2). La app oficial solo activa el CCCD
+    // de 92a5, pero la evidencia en vivo manda sobre la oficial.
+    _logLine('Notificaciones 92a4 y 92a5 activas toda la conexión.');
 
     _logLine('Handshake listo. Prendiendo el lightstick...');
     await Future.delayed(const Duration(seconds: 1));
@@ -376,6 +381,22 @@ class NachimbongBle extends ChangeNotifier {
         await requestBattery();
       } catch (e) {
         _logLine('Keep-alive falló: $e');
+      }
+    });
+    // Precaución: la variante A5 02 (preview de verificación) es la
+    // única que ha prendido un color en vivo y podría tener apagado
+    // automático. En preset fijo con LED encendido se reaplica cada
+    // 20 s; en RGB/shows/modos no se toca nada.
+    _presetKeepAliveTimer?.cancel();
+    _presetKeepAliveTimer =
+        Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (_state != NachimbongState.connected) return;
+      if (!_ledOn || !_fixedPresetMode) return;
+      try {
+        _logLine('Keep-alive: reaplicar preset $_lastPreset (variante 02)');
+        await _write([0xFF, 0xA5, 0x02, _lastPreset & 0xFF, 0x02, 0xFF]);
+      } catch (e) {
+        _logLine('Keep-alive de preset falló: $e');
       }
     });
   }
@@ -440,6 +461,8 @@ class NachimbongBle extends ChangeNotifier {
   void _stopKeepAlive() {
     _keepAliveTimer?.cancel();
     _keepAliveTimer = null;
+    _presetKeepAliveTimer?.cancel();
+    _presetKeepAliveTimer = null;
   }
 
   /// Registra el estado de vínculo (bond) sin crear ninguno: la app
@@ -790,17 +813,24 @@ class NachimbongBle extends ChangeNotifier {
     final p = preset ?? _lastPreset;
     _lastPreset = p;
     _cancelPendingRgb();
-    // Igual que doLedOn de la app oficial: A5 y enseguida A3, sin
-    // A9 después (el RGB directo tras el preset dejaba el stick
-    // sin responder a los controles). Solo cambia el preset: el
-    // último usado en vez del 0 blanco de la oficial.
-    _logLine('→ Encender LED (preset $p) + brillo $_lastBrightness');
-    await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x01, 0xFF]);
+    // A5 y enseguida A3, sin A9 después. OJO con el último byte del
+    // A5: la app oficial usa 01 en doLedOn/doColor y 02 solo en el
+    // preview de verificación, pero en vivo la variante 01 NUNCA
+    // prendió un color y la 02 sí (azul de verificación, con RX
+    // FF A5 03 01 02 ...). Este firmware responde a la 02: se usa
+    // esa para preset y encendido.
+    _ledOn = true;
+    _fixedPresetMode = true;
+    _logLine('→ Encender LED (preset $p, variante 02) + brillo '
+        '$_lastBrightness');
+    await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x02, 0xFF]);
     await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
   }
 
   /// Apaga el LED.
   Future<void> powerOff() async {
+    _ledOn = false;
+    _fixedPresetMode = false;
     _cancelPendingRgb();
     _logLine('→ Apagar LED');
     await _write([0xFF, 0xA2, 0xFF]);
@@ -813,6 +843,8 @@ class NachimbongBle extends ChangeNotifier {
   /// futuro devuelto se completa cuando ese color (o uno posterior
   /// que lo reemplaza) ya salió.
   Future<void> setRgb(int r, int g, int b) {
+    _ledOn = true;
+    _fixedPresetMode = false;
     _lastRgb = [r & 0xFF, g & 0xFF, b & 0xFF];
     _pendingRgb = List.of(_lastRgb);
     final completer = _pendingRgbCompleter ??= Completer<void>();
@@ -889,8 +921,13 @@ class NachimbongBle extends ChangeNotifier {
     if (rgb != null && rgb.length == 3) {
       _lastRgb = [rgb[0] & 0xFF, rgb[1] & 0xFF, rgb[2] & 0xFF];
     }
-    _logLine('→ Color preset $index + brillo $_lastBrightness');
-    await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x01, 0xFF]);
+    _ledOn = true;
+    _fixedPresetMode = true;
+    // Variante 02: la única que ha prendido color en vivo (ver
+    // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
+    _logLine('→ Color preset $index (variante 02) + brillo '
+        '$_lastBrightness');
+    await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x02, 0xFF]);
     await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
   }
 
@@ -904,6 +941,8 @@ class NachimbongBle extends ChangeNotifier {
 
   /// Modo de efecto: 1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow.
   Future<void> setMode(int mode) async {
+    _ledOn = true;
+    _fixedPresetMode = false;
     _cancelPendingRgb();
     _logLine('→ Modo de efecto $mode');
     await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
