@@ -8,15 +8,15 @@ import 'package:permission_handler/permission_handler.dart';
 import '../ble/light_modes.dart';
 import '../ble/nachimbong_ble.dart';
 
-/// Rojo Nachimbong, el acento de toda la app.
-const Color _red = Color(0xFFE53935);
-const Color _redDeep = Color(0xFFB71C1C);
-const Color _redLight = Color(0xFFFF5252);
+/// Carmesí del logo de NachiGlow, el acento de toda la app.
+const Color _red = Color(0xFFE0113A);
+const Color _redDeep = Color(0xFF9E0B25);
+const Color _redLight = Color(0xFFFF4D6D);
 
 /// Pantalla de control del Nachimbong V1 ya conectado.
 ///
 /// Diseño premium sobre negro OLED puro: tarjetas de cristal,
-/// orbe luminoso con el color actual y acentos rojos Nachimbong.
+/// orbe luminoso con el color actual y acentos carmesí.
 class ControlScreen extends StatefulWidget {
   const ControlScreen({super.key, required this.ble});
 
@@ -890,7 +890,7 @@ class _GlossyDot extends StatelessWidget {
   }
 }
 
-/// Slider con el rojo Nachimbong.
+/// Slider con el carmesí de NachiGlow.
 class _RedSlider extends StatelessWidget {
   const _RedSlider({
     required this.value,

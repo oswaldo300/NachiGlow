@@ -25,11 +25,11 @@ class NachimbongApp extends StatelessWidget {
         // Toda la interfaz en la familia del rojo del Nachimbong,
         // sin tonos naranjas derivados del esquema automático.
         colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFE53935),
+          primary: Color(0xFFE0113A),
           onPrimary: Colors.white,
-          secondary: Color(0xFFB71C1C),
+          secondary: Color(0xFF9E0B25),
           onSecondary: Colors.white,
-          tertiary: Color(0xFFFF5252),
+          tertiary: Color(0xFFFF4D6D),
           onTertiary: Colors.black,
           surface: Color(0xFF121212),
           onSurface: Colors.white,
@@ -46,7 +46,7 @@ class NachimbongApp extends StatelessWidget {
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFE53935),
+            backgroundColor: const Color(0xFFE0113A),
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -165,7 +165,7 @@ class _SplashScreenState extends State<SplashScreen>
             const SizedBox(
               width: 120,
               child: LinearProgressIndicator(
-                color: Color(0xFFE53935),
+                color: Color(0xFFE0113A),
                 backgroundColor: Colors.white12,
               ),
             ),
