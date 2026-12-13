@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../ble/nachimbong_ble.dart';
@@ -322,7 +323,36 @@ class _ScanScreenState extends State<ScanScreen> {
                 icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
                 label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
               ),
-              if (_showLog)
+              if (_showLog) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.copy, size: 20),
+                        tooltip: 'Copiar registro BLE',
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: ble.log.join('\n')),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Registro BLE copiado'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        tooltip: 'Borrar registro',
+                        onPressed: ble.clearLog,
+                      ),
+                    ],
+                  ),
+                ),
                 Container(
                   height: logHeight,
                   margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -338,7 +368,7 @@ class _ScanScreenState extends State<ScanScreen> {
                       : ListView.builder(
                           controller: _logScrollController,
                           itemCount: ble.log.length,
-                          itemBuilder: (context, i) => Text(
+                          itemBuilder: (context, i) => SelectableText(
                             ble.log[i],
                             style: const TextStyle(
                               fontFamily: 'monospace',
@@ -348,6 +378,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           ),
                         ),
                 ),
+              ],
               const SizedBox(height: 12),
             ],
           ),

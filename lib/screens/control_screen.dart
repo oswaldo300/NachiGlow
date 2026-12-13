@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -591,7 +592,7 @@ class _ControlScreenState extends State<ControlScreen> {
               icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
               label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
             ),
-            if (_showLog) _LogCard(log: ble.log),
+            if (_showLog) _LogCard(log: ble.log, onClear: ble.clearLog),
           ],
         ),
       ),
@@ -672,29 +673,60 @@ class _ShowChip extends StatelessWidget {
 }
 
 class _LogCard extends StatelessWidget {
-  const _LogCard({required this.log});
+  const _LogCard({required this.log, required this.onClear});
 
   final List<String> log;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: SizedBox(
-          height: 220,
-          child: log.isEmpty
-              ? const Text('Sin mensajes todavía.')
-              : ListView.builder(
-                  itemCount: log.length,
-                  itemBuilder: (context, i) => Text(
-                    log[i],
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                    ),
-                  ),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.copy, size: 20),
+                  tooltip: 'Copiar registro BLE',
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: log.join('\n')),
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Registro BLE copiado'),
+                        ),
+                      );
+                    }
+                  },
                 ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  tooltip: 'Borrar registro',
+                  onPressed: onClear,
+                ),
+              ],
+            ),
+            SizedBox(
+              height: 220,
+              child: log.isEmpty
+                  ? const Text('Sin mensajes todavía.')
+                  : ListView.builder(
+                      itemCount: log.length,
+                      itemBuilder: (context, i) => SelectableText(
+                        log[i],
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+            ),
+          ],
         ),
       ),
     );
