@@ -1061,15 +1061,19 @@ class NachimbongBle extends ChangeNotifier {
       }
       _lastColorSentAt = DateTime.now();
       _currentPresetSent = pending.preset;
-      try {
-        _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
-            '→ preset ${pending.preset} '
-            '(${presets[pending.preset].name}, variante 02)');
-        await _write([0xFF, 0xA5, 0x02, pending.preset & 0xFF, 0x02, 0xFF]);
-        completer?.complete();
-      } catch (e) {
-        completer?.completeError(e);
-      }
+      _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
+          '→ preset ${pending.preset} '
+          '(${presets[pending.preset].name}, variante 02)');
+      // No esperar a que la escritura termine para liberar a la
+      // rueda/el show: en vivo una escritura sin ack de GATT
+      // atoraba la cola segundos y los TX salían tarde en ráfaga.
+      // La trama queda encolada en serie y el completer se libera
+      // ya; un fallo de escritura solo se registra.
+      _write([0xFF, 0xA5, 0x02, pending.preset & 0xFF, 0x02, 0xFF])
+          .catchError((Object e) {
+        _logLine('Escritura de color falló: $e');
+      });
+      completer?.complete();
       // Si mientras salía llegó otro color, programar su salida.
       if (_pendingColor != null) _scheduleColorFlush();
     });
@@ -1161,15 +1165,31 @@ class NachimbongBle extends ChangeNotifier {
     // writeRXCharacteristic nunca cambia el tipo de escritura, así
     // que Android usa WRITE_TYPE_DEFAULT (con confirmación GATT).
     // Preferir sin respuesta hacía que el stick ignorara los
-    // comandos de control. Cada trama TX queda en el registro.
+    // comandos de control. Cada trama TX queda en el registro con
+    // su duración: en vivo una escritura sin ack atoró la cola
+    // segundos (mapeos registrados a las :51, TX hasta las :55),
+    // así que hay timeout de 2 s y la cola sigue aunque una
+    // escritura se quede colgada.
+    final bool withoutResponse;
+    final String kind;
     if (props.write) {
-      _logLine('→ TX: ${_hex(bytes)} (con respuesta)');
-      await _rxChar!.write(bytes, withoutResponse: false);
+      withoutResponse = false;
+      kind = 'con respuesta';
     } else if (props.writeWithoutResponse) {
-      _logLine('→ TX: ${_hex(bytes)} (sin respuesta, único tipo)');
-      await _rxChar!.write(bytes, withoutResponse: true);
+      withoutResponse = true;
+      kind = 'sin respuesta, único tipo';
     } else {
       throw StateError('La característica 92a4 no permite escribir.');
+    }
+    final watch = Stopwatch()..start();
+    try {
+      await _rxChar!
+          .write(bytes, withoutResponse: withoutResponse)
+          .timeout(const Duration(seconds: 2));
+      _logLine('→ TX: ${_hex(bytes)} ($kind, ${watch.elapsedMilliseconds} ms)');
+    } on TimeoutException {
+      _logLine('→ TX: ${_hex(bytes)} ($kind, SIN ACK en 2000 ms; '
+          'la cola sigue)');
     }
   }
 
