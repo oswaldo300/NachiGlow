@@ -231,13 +231,20 @@ class NachimbongBle extends ChangeNotifier {
   int get lastPreset => _lastPreset;
   List<int> get lastRgb => List.unmodifiable(_lastRgb);
 
-  /// Coalescencia de RGB: la rueda y los shows pueden pedir decenas
-  /// de colores por segundo; solo sale el más reciente, máximo
-  /// ~10 tramas A9 por segundo, para no inundar el enlace.
-  List<int>? _pendingRgb;
-  Completer<void>? _pendingRgbCompleter;
-  Timer? _rgbFlushTimer;
-  DateTime _lastRgbSentAt = DateTime.fromMillisecondsSinceEpoch(0);
+  /// Coalescencia de color: la rueda y los shows pueden pedir
+  /// decenas de colores por segundo; solo sale el preset más
+  /// reciente, máximo 4 tramas A5 por segundo, para no inundar el
+  /// enlace (la inundación de A9 precedía a las desconexiones).
+  ({int preset, int r, int g, int b})? _pendingColor;
+  Completer<void>? _pendingColorCompleter;
+  Timer? _colorFlushTimer;
+  DateTime _lastColorSentAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Último preset que de verdad salió por A5 (encendido, preset,
+  /// rueda o show). La rueda solo manda cuando el preset más
+  /// cercano cambia respecto a este. null = el stick no está en un
+  /// preset conocido (apagado o modo de efecto).
+  int? _currentPresetSent;
 
   // ---------------- Escaneo ----------------
 
@@ -989,6 +996,7 @@ class NachimbongBle extends ChangeNotifier {
     // esa para preset y encendido.
     _ledOn = true;
     _fixedPresetMode = true;
+    _currentPresetSent = p;
     _logLine('→ Encender LED (preset $p, variante 02) + brillo '
         '$_lastBrightness');
     await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x02, 0xFF]);
@@ -999,63 +1007,94 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> powerOff() async {
     _ledOn = false;
     _fixedPresetMode = false;
+    _currentPresetSent = null;
     _cancelPendingRgb();
     _logLine('→ Apagar LED');
     await _write([0xFF, 0xA2, 0xFF]);
   }
 
-  /// Color RGB directo (0-255 por canal). El más útil.
+  /// Color pedido por la rueda o un show (0-255 por canal).
   ///
-  /// Coalescido: si llegan muchos colores seguidos (rueda, shows),
-  /// solo se manda el más reciente y máximo ~10 por segundo. El
-  /// futuro devuelto se completa cuando ese color (o uno posterior
-  /// que lo reemplaza) ya salió.
+  /// El RGB directo A9 nunca tuvo efecto en este firmware (ni RX ni
+  /// cambio de color, con o sin A3 después), así que el color se
+  /// mapea al preset A5 más cercano de la tabla real y se manda la
+  /// variante 02, la única probada en vivo. Solo sale trama cuando
+  /// el preset más cercano cambia, máximo 4 por segundo con
+  /// coalescencia: arrastrar la rueda o correr un show ya no
+  /// inunda el enlace.
   Future<void> setRgb(int r, int g, int b) {
     _ledOn = true;
-    _fixedPresetMode = false;
+    _fixedPresetMode = true;
     _lastRgb = [r & 0xFF, g & 0xFF, b & 0xFF];
-    _pendingRgb = List.of(_lastRgb);
-    final completer = _pendingRgbCompleter ??= Completer<void>();
-    _scheduleRgbFlush();
+    final preset = nearestPreset(r, g, b);
+    _lastPreset = preset;
+    if (preset == _currentPresetSent && _pendingColor == null) {
+      // El stick ya está en ese preset: nada que mandar.
+      return Future<void>.value();
+    }
+    _pendingColor = (preset: preset, r: r & 0xFF, g: g & 0xFF, b: b & 0xFF);
+    final completer = _pendingColorCompleter ??= Completer<void>();
+    _scheduleColorFlush();
     return completer.future;
   }
 
-  void _scheduleRgbFlush() {
-    if (_rgbFlushTimer != null) return;
-    final sinceLast = DateTime.now().difference(_lastRgbSentAt);
-    const minGap = Duration(milliseconds: 100);
+  /// Preset de la tabla real más cercano a un RGB, por distancia
+  /// ponderada (el ojo pesa más el verde que el rojo y el azul).
+  static int nearestPreset(int r, int g, int b) {
+    var best = 0;
+    var bestDistance = double.infinity;
+    for (final preset in presets) {
+      final dr = r - ((preset.argb >> 16) & 0xFF);
+      final dg = g - ((preset.argb >> 8) & 0xFF);
+      final db = b - (preset.argb & 0xFF);
+      final distance = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = preset.preset;
+      }
+    }
+    return best;
+  }
+
+  void _scheduleColorFlush() {
+    if (_colorFlushTimer != null) return;
+    final sinceLast = DateTime.now().difference(_lastColorSentAt);
+    const minGap = Duration(milliseconds: 250);
     final wait = sinceLast >= minGap ? Duration.zero : minGap - sinceLast;
-    _rgbFlushTimer = Timer(wait, () async {
-      _rgbFlushTimer = null;
-      final rgb = _pendingRgb;
-      final completer = _pendingRgbCompleter;
-      _pendingRgb = null;
-      _pendingRgbCompleter = null;
-      if (rgb == null) {
+    _colorFlushTimer = Timer(wait, () async {
+      _colorFlushTimer = null;
+      final pending = _pendingColor;
+      final completer = _pendingColorCompleter;
+      _pendingColor = null;
+      _pendingColorCompleter = null;
+      if (pending == null || pending.preset == _currentPresetSent) {
         completer?.complete();
         return;
       }
-      _lastRgbSentAt = DateTime.now();
+      _lastColorSentAt = DateTime.now();
+      _currentPresetSent = pending.preset;
       try {
-        _logLine('→ Color RGB (${rgb[0]}, ${rgb[1]}, ${rgb[2]})');
-        await _write([0xFF, 0xA9, 0x03, rgb[0], rgb[1], rgb[2], 0xFF]);
+        _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
+            '→ preset ${pending.preset} '
+            '(${presets[pending.preset].name}, variante 02)');
+        await _write([0xFF, 0xA5, 0x02, pending.preset & 0xFF, 0x02, 0xFF]);
         completer?.complete();
       } catch (e) {
         completer?.completeError(e);
       }
       // Si mientras salía llegó otro color, programar su salida.
-      if (_pendingRgb != null) _scheduleRgbFlush();
+      if (_pendingColor != null) _scheduleColorFlush();
     });
   }
 
-  /// Descarta el RGB pendiente: un comando más nuevo (encender,
+  /// Descarta el color pendiente: un comando más nuevo (encender,
   /// apagar, preset, modo) manda sobre el color en espera.
   void _cancelPendingRgb() {
-    _rgbFlushTimer?.cancel();
-    _rgbFlushTimer = null;
-    _pendingRgb = null;
-    final completer = _pendingRgbCompleter;
-    _pendingRgbCompleter = null;
+    _colorFlushTimer?.cancel();
+    _colorFlushTimer = null;
+    _pendingColor = null;
+    final completer = _pendingColorCompleter;
+    _pendingColorCompleter = null;
     if (completer != null && !completer.isCompleted) completer.complete();
   }
 
@@ -1069,6 +1108,7 @@ class NachimbongBle extends ChangeNotifier {
     }
     _ledOn = true;
     _fixedPresetMode = true;
+    _currentPresetSent = index;
     // Variante 02: la única que ha prendido color en vivo (ver
     // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
     _logLine('→ Color preset $index (variante 02) + brillo '
@@ -1089,8 +1129,18 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> setMode(int mode) async {
     _ledOn = true;
     _fixedPresetMode = false;
+    _currentPresetSent = null;
     _cancelPendingRgb();
-    _logLine('→ Modo de efecto $mode');
+    // Igual que doParty/doTherapy/doCandle/doTwoColor/doRainbow de
+    // la oficial: una sola trama A4, sin comando precursor.
+    const names = {
+      modeParty: 'Party',
+      modeTherapy: 'Therapy',
+      modeCandle: 'Candle',
+      modeTwoColor: 'Two Color',
+      modeRainbow: 'Rainbow',
+    };
+    _logLine('→ Modo de efecto $mode (${names[mode] ?? '?'})');
     await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
   }
 
