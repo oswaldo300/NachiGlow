@@ -148,6 +148,11 @@ class NachimbongBle extends ChangeNotifier {
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 1;
 
+  /// Último brillo aplicado (0-10). Se reaplica después de cada
+  /// cambio de color, como hace doLedOn en la app oficial
+  /// (A5 seguido de A3).
+  int _lastBrightness = 10;
+
   /// Último color RGB aplicado, para reaplicarlo tras encender.
   List<int> _lastRgb = const [0xE0, 0x11, 0x3A];
 
@@ -266,18 +271,14 @@ class NachimbongBle extends ChangeNotifier {
       }
     });
 
-    await device.connect(timeout: const Duration(seconds: 15));
+    // Sin pedir MTU grande: la app oficial nunca lo pide y el
+    // firmware del V1 espera el MTU por defecto (23). Pasar
+    // mtu: null evita la negociación a 512 de flutter_blue_plus.
+    await device.connect(timeout: const Duration(seconds: 15), mtu: null);
     _logLine('Conectado. Descubriendo servicios...');
 
-    // Prioridad alta: intervalos de conexión cortos, enlace estable.
-    try {
-      await device.requestConnectionPriority(
-        connectionPriorityRequest: ConnectionPriority.high,
-      );
-      _logLine('Prioridad de conexión alta solicitada.');
-    } catch (e) {
-      _logLine('No se pudo pedir prioridad alta: $e');
-    }
+    // Sin pedir prioridad de conexión alta: la app oficial no la
+    // pide y el intervalo corto puede saturar al firmware.
 
     await _logBondState(device);
     final services = await device.discoverServices();
@@ -337,6 +338,20 @@ class NachimbongBle extends ChangeNotifier {
     // Darle un respiro al stick tras el AD antes del primer comando
     // de control: mandar todo pegado hacía que ignorara el encendido
     // y quedara apagado tras el destello azul de conexión.
+    // La app oficial solo activa el CCCD en TX (92a5); en RX
+    // (92a4) solo marca setCharacteristicNotification local antes
+    // de escribir, nunca escribe su CCCD. Nosotros lo activamos
+    // para el handshake (las respuestas llegan por 92a4), pero lo
+    // apagamos antes de controlar para espejar el flujo oficial:
+    // con el CCCD de 92a4 activo el stick ignoraba los comandos
+    // de color. La escucha local sigue abierta por si responde.
+    try {
+      await _rxChar!.setNotifyValue(false);
+      _logLine('CCCD de 92a4 apagado (como la app oficial).');
+    } catch (e) {
+      _logLine('No se pudo apagar el CCCD de 92a4: $e');
+    }
+
     _logLine('Handshake listo. Prendiendo el lightstick...');
     await Future.delayed(const Duration(seconds: 1));
     await powerOn();
@@ -775,14 +790,13 @@ class NachimbongBle extends ChangeNotifier {
     final p = preset ?? _lastPreset;
     _lastPreset = p;
     _cancelPendingRgb();
-    _logLine('→ Encender LED (preset $p) + brillo máximo + último RGB');
+    // Igual que doLedOn de la app oficial: A5 y enseguida A3, sin
+    // A9 después (el RGB directo tras el preset dejaba el stick
+    // sin responder a los controles). Solo cambia el preset: el
+    // último usado en vez del 0 blanco de la oficial.
+    _logLine('→ Encender LED (preset $p) + brillo $_lastBrightness');
     await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x01, 0xFF]);
-    await Future.delayed(const Duration(milliseconds: 300));
-    await _write([0xFF, 0xA3, 0x01, 0x0A, 0xFF]);
-    await Future.delayed(const Duration(milliseconds: 300));
-    await _write(
-        [0xFF, 0xA9, 0x03, _lastRgb[0], _lastRgb[1], _lastRgb[2], 0xFF]);
-    _lastRgbSentAt = DateTime.now();
+    await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
   }
 
   /// Apaga el LED.
@@ -825,6 +839,7 @@ class NachimbongBle extends ChangeNotifier {
       try {
         _logLine('→ Color RGB (${rgb[0]}, ${rgb[1]}, ${rgb[2]})');
         await _write([0xFF, 0xA9, 0x03, rgb[0], rgb[1], rgb[2], 0xFF]);
+        _scheduleBrightnessReapply();
         completer?.complete();
       } catch (e) {
         completer?.completeError(e);
@@ -834,9 +849,30 @@ class NachimbongBle extends ChangeNotifier {
     });
   }
 
+  Timer? _brightnessReapplyTimer;
+
+  /// Reaplica el brillo 350 ms después del último RGB: si el A9
+  /// reinicia el brillo interno del stick, el color no queda
+  /// invisible. Se reprograma con cada color nuevo, así la rueda
+  /// no genera una inundación de A3.
+  void _scheduleBrightnessReapply() {
+    _brightnessReapplyTimer?.cancel();
+    _brightnessReapplyTimer =
+        Timer(const Duration(milliseconds: 350), () async {
+      _brightnessReapplyTimer = null;
+      if (_state != NachimbongState.connected) return;
+      try {
+        _logLine('→ Reaplicar brillo $_lastBrightness tras RGB');
+        await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
+      } catch (_) {}
+    });
+  }
+
   /// Descarta el RGB pendiente: un comando más nuevo (encender,
   /// apagar, preset, modo) manda sobre el color en espera.
   void _cancelPendingRgb() {
+    _brightnessReapplyTimer?.cancel();
+    _brightnessReapplyTimer = null;
     _rgbFlushTimer?.cancel();
     _rgbFlushTimer = null;
     _pendingRgb = null;
@@ -853,13 +889,15 @@ class NachimbongBle extends ChangeNotifier {
     if (rgb != null && rgb.length == 3) {
       _lastRgb = [rgb[0] & 0xFF, rgb[1] & 0xFF, rgb[2] & 0xFF];
     }
-    _logLine('→ Color preset $index');
+    _logLine('→ Color preset $index + brillo $_lastBrightness');
     await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x01, 0xFF]);
+    await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
   }
 
   /// Brillo 0-10 (10 = máximo).
   Future<void> setBrightness(int level) async {
     final l = level.clamp(0, 10);
+    _lastBrightness = l;
     _logLine('→ Brillo $l');
     await _write([0xFF, 0xA3, 0x01, l, 0xFF]);
   }
@@ -899,15 +937,17 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> _writeNow(List<int> bytes) async {
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
-    // Preferir escritura sin respuesta, como la app oficial; algunos
-    // sticks ignoran comandos que esperan confirmación GATT.
-    // Cada trama TX queda en el registro en hexadecimal.
-    if (props.writeWithoutResponse) {
-      _logLine('→ TX: ${_hex(bytes)}');
-      await _rxChar!.write(bytes, withoutResponse: true);
-    } else if (props.write) {
+    // Escritura CON respuesta, como la app oficial:
+    // writeRXCharacteristic nunca cambia el tipo de escritura, así
+    // que Android usa WRITE_TYPE_DEFAULT (con confirmación GATT).
+    // Preferir sin respuesta hacía que el stick ignorara los
+    // comandos de control. Cada trama TX queda en el registro.
+    if (props.write) {
       _logLine('→ TX: ${_hex(bytes)} (con respuesta)');
       await _rxChar!.write(bytes, withoutResponse: false);
+    } else if (props.writeWithoutResponse) {
+      _logLine('→ TX: ${_hex(bytes)} (sin respuesta, único tipo)');
+      await _rxChar!.write(bytes, withoutResponse: true);
     } else {
       throw StateError('La característica 92a4 no permite escribir.');
     }
