@@ -105,6 +105,12 @@ class NachimbongBle extends ChangeNotifier {
   Completer<List<int>>? _adCompleter;
   Completer<int>? _colorCompleter;
 
+  /// Última trama AD recibida sin nadie esperándola. El stick
+  /// responde casi al instante; si la respuesta llega antes de que
+  /// la espera esté armada, se guarda aquí y _waitAdPaso la consume
+  /// en vez de quedarse esperando hasta el timeout.
+  List<int>? _bufferedAdFrame;
+
   bool _intentionalDisconnect = false;
 
   /// Temporizador de keep-alive: pide batería cada 25 s para que el
@@ -454,6 +460,7 @@ class NachimbongBle extends ChangeNotifier {
   /// Handshake completo: B7 para leer el PIN guardado y, según el caso,
   /// confirmación directa o verificación de color + registro AD.
   Future<void> _doHandshake() async {
+    _bufferedAdFrame = null;
     _setState(NachimbongState.handshaking);
     await Future.delayed(const Duration(seconds: 1));
 
@@ -466,8 +473,7 @@ class NachimbongBle extends ChangeNotifier {
       // Ya tiene PIN: confirmar directo con el PIN leído del B7.
       await Future.delayed(const Duration(seconds: 1));
       _logLine('→ AD: confirmar PIN guardado');
-      await _write([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF]);
-      await _waitAdPaso(2);
+      await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
       _logLine('Handshake AD completo.');
       return;
     }
@@ -506,16 +512,16 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('Color correcto. Registrando PIN nuevo...');
     await Future.delayed(const Duration(seconds: 2));
     _logLine('→ AD: registrar PIN');
-    await _write([0xFF, 0xAD, 0x03, 0x01, 0x00, 0x00, 0xFF]);
-    final reg = await _waitAdPaso(1);
+    final reg =
+        await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x01, 0x00, 0x00, 0xFF], 1);
     final newPin1 = reg.length > 5 ? reg[5] : 0;
     final newPin2 = reg.length > 6 ? reg[6] : 0;
     _logLine('PIN nuevo recibido: $newPin1 $newPin2');
 
     await Future.delayed(const Duration(seconds: 1));
     _logLine('→ AD: confirmar PIN nuevo');
-    await _write([0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF]);
-    await _waitAdPaso(2);
+    await _sendAdAndWaitPaso(
+        [0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF], 2);
     _logLine('Handshake AD completo.');
   }
 
@@ -542,27 +548,61 @@ class NachimbongBle extends ChangeNotifier {
         'Bluetooth de Android.');
   }
 
-  /// Espera una respuesta AD con el paso indicado.
+  /// Envía una trama AD y espera la respuesta con el paso indicado.
   ///
-  /// Trama AD: [FF, AD, len, resultado, paso, pin1, pin2, FF].
-  /// resultado 1 = ok; 0, 2 o 3 = rechazo del lightstick.
+  /// El completer se arma ANTES de escribir, igual que en
+  /// _requestB7: el stick responde casi al instante y, si la espera
+  /// se crea después de escribir, la respuesta llega sin nadie
+  /// esperándola, se pierde y el handshake "tarda demasiado" aunque
+  /// en realidad salió bien.
+  Future<List<int>> _sendAdAndWaitPaso(List<int> frame, int paso) async {
+    _bufferedAdFrame = null;
+    _adCompleter = Completer<List<int>>();
+    try {
+      await _write(frame);
+    } catch (_) {
+      _adCompleter = null;
+      rethrow;
+    }
+    return _waitAdPaso(paso);
+  }
+
+  /// Espera una respuesta AD con el paso indicado. La espera debe
+  /// venir armada desde _sendAdAndWaitPaso; si la respuesta llegó
+  /// antes de armarla, se consume la trama guardada en
+  /// _bufferedAdFrame.
+  ///
+  /// Trama AD de respuesta: [FF, AD, len, resultado, paso, pin1,
+  /// pin2, checksum]. Ojo: el último byte es un checksum, NO 0xFF
+  /// (en vivo se vio B0; igual B4 termina en 46 y B7 en A9), así
+  /// que nunca se valida ese byte. resultado 1 = ok; 0, 2 o 3 =
+  /// rechazo del lightstick.
   Future<List<int>> _waitAdPaso(int paso) async {
     final deadline = DateTime.now().add(const Duration(seconds: 10));
     while (true) {
-      final remaining = deadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) {
-        throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
-            'con el lightstick cerca y prendido.');
-      }
-      _adCompleter = Completer<List<int>>();
-      final frame = await _adCompleter!.future.timeout(
-        remaining,
-        onTimeout: () => <int>[],
-      );
-      _adCompleter = null;
-      if (frame.isEmpty) {
-        throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
-            'con el lightstick cerca y prendido.');
+      List<int> frame;
+      final buffered = _bufferedAdFrame;
+      if (buffered != null) {
+        _bufferedAdFrame = null;
+        frame = buffered;
+      } else {
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) {
+          throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
+              'con el lightstick cerca y prendido.');
+        }
+        // Reusar la espera armada antes de escribir; solo crear una
+        // nueva al seguir esperando tras una respuesta de otro paso.
+        _adCompleter ??= Completer<List<int>>();
+        frame = await _adCompleter!.future.timeout(
+          remaining,
+          onTimeout: () => <int>[],
+        );
+        _adCompleter = null;
+        if (frame.isEmpty) {
+          throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
+              'con el lightstick cerca y prendido.');
+        }
       }
       final resultado = frame.length > 3 ? frame[3] : 0;
       final framePaso = frame.length > 4 ? frame[4] : 0;
@@ -618,6 +658,7 @@ class NachimbongBle extends ChangeNotifier {
 
   Future<void> _cleanupConnection() async {
     _stopKeepAlive();
+    _bufferedAdFrame = null;
     _failPending();
     await _rxNotifySub?.cancel();
     await _txNotifySub?.cancel();
@@ -651,6 +692,10 @@ class NachimbongBle extends ChangeNotifier {
       final completer = _adCompleter;
       if (completer != null && !completer.isCompleted) {
         completer.complete(data);
+      } else {
+        // Llegó sin nadie esperando: guardarla para que
+        // _waitAdPaso la consuma en vez de perderla.
+        _bufferedAdFrame = data;
       }
     } else if (opcode == 0xB2) {
       // Batería: byte[3] = carga restante.
