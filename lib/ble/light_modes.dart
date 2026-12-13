@@ -16,12 +16,28 @@ enum LightMode {
   strobe,
   custom,
   music,
+  // Efectos antes nativos (A4): ahora los corre este motor con
+  // presets, porque las tramas A4 envenenaban la sesión en vivo.
+  party,
+  therapy,
+  candle,
+  twoColor,
 }
 
-/// Motor de shows de luz: manda comandos RGB (A9) y de brillo (A3) con un
-/// Timer de 100 ms. Nunca manda más de ~10 comandos por segundo para no
-/// saturar el BLE, y para el timer si cambia el modo, se apaga la luz o
-/// se desconecta el lightstick.
+/// Nombre visible de cada efecto para el registro.
+String lightModeName(LightMode mode) => switch (mode) {
+      LightMode.party => 'Party',
+      LightMode.therapy => 'Therapy',
+      LightMode.candle => 'Candle',
+      LightMode.twoColor => 'Two Color',
+      LightMode.rainbow => 'Rainbow',
+      _ => mode.name,
+    };
+
+/// Motor de shows y efectos de luz: manda colores con un Timer de
+/// 100 ms; cada color pasa por setRgb, que lo mapea al preset A5
+/// más cercano (variante 02, la única probada en vivo). Para el
+/// timer si cambia el modo, se apaga la luz o se desconecta.
 class LightShowEngine extends ChangeNotifier {
   LightShowEngine(this.ble) : music = MusicReactive(ble);
 
@@ -53,6 +69,11 @@ class LightShowEngine extends ChangeNotifier {
   int _dwellTick = 0;
   bool _strobeOn = false;
   int _lastBrightness = -1;
+  final math.Random _random = math.Random();
+  int _effectPreset = 1; // preset actual del efecto en curso
+  int _effectStep = 0; // paso/dirección del efecto en curso
+  int _effectWait = 0; // ticks a esperar (Candle irregular)
+  int _effectDir = 1; // dirección del vaivén (Therapy)
 
   static const _tick = Duration(milliseconds: 100);
 
@@ -67,6 +88,12 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick = 0;
     _strobeOn = false;
     _lastBrightness = -1;
+    _effectPreset = NachimbongBle.nearestPreset(
+        baseColor.red, baseColor.green, baseColor.blue);
+    _effectStep = 0;
+    _effectWait = 0;
+    _effectDir = 1;
+    _dwellTick = 0;
 
     switch (mode) {
       case LightMode.fixed:
@@ -76,6 +103,7 @@ class LightShowEngine extends ChangeNotifier {
         return;
       case LightMode.music:
         try {
+          ble.setShowActive(true);
           await music.start();
         } catch (e) {
           activeMode = null;
@@ -89,9 +117,16 @@ class LightShowEngine extends ChangeNotifier {
       case LightMode.breathing:
       case LightMode.strobe:
       case LightMode.custom:
+      case LightMode.party:
+      case LightMode.therapy:
+      case LightMode.candle:
+      case LightMode.twoColor:
         break;
     }
 
+    ble.setShowActive(true);
+    ble.logEffect('Efecto ${lightModeName(mode)} iniciado '
+        '(motor de presets, sin A4).');
     _timer = Timer.periodic(_tick, (_) => _onTick());
     notifyListeners();
   }
@@ -99,13 +134,23 @@ class LightShowEngine extends ChangeNotifier {
   /// Para el show actual (timer y/o micrófono). Cancela el timer
   /// por completo: ningún tick queda vivo tras parar, cambiar de
   /// modo o salir de la pantalla.
-  Future<void> stop() async {
+  /// [restoreFixed]: al parar un efecto desde la UI, regresar al
+  /// preset fijo actual y dejar que el keep-alive retome. No se
+  /// usa al apagar/desconectar/cambiar de color a mano.
+  Future<void> stop({bool restoreFixed = false}) async {
     _timer?.cancel();
     _timer = null;
     if (music.isListening) await music.stop();
+    ble.setShowActive(false);
     if (activeMode != null) {
+      ble.logEffect('Efecto ${lightModeName(activeMode!)} detenido.');
       activeMode = null;
       notifyListeners();
+      if (restoreFixed && ble.state == NachimbongState.connected) {
+        try {
+          await ble.powerOn();
+        } catch (_) {}
+      }
     }
   }
 
@@ -135,6 +180,18 @@ class LightShowEngine extends ChangeNotifier {
       case LightMode.custom:
         _tickCustom();
         break;
+      case LightMode.party:
+        _tickParty();
+        break;
+      case LightMode.therapy:
+        _tickTherapy();
+        break;
+      case LightMode.candle:
+        _tickCandle();
+        break;
+      case LightMode.twoColor:
+        _tickTwoColor();
+        break;
       default:
         break;
     }
@@ -151,11 +208,88 @@ class LightShowEngine extends ChangeNotifier {
     _sendRgb(c);
   }
 
-  /// Arcoíris: el tono gira 0-360 continuamente.
+  /// Arcoíris: recorre los presets 1..27 en orden, un paso cada
+  /// ~0.5 s a 1x (la velocidad acorta o alarga el paso).
   void _tickRainbow() {
-    _hue = (_hue + 3.0 * speed) % 360;
-    final c = HSVColor.fromAHSV(1.0, _hue, 0.9, 1.0).toColor();
-    _sendRgb(c);
+    final every = (5 / speed).round().clamp(2, 20);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    _effectPreset = _effectPreset >= 27 ? 1 : _effectPreset + 1;
+    _sendPreset(_effectPreset);
+  }
+
+  /// Party: presets saturados al azar, rápido pero sin pasar de
+  /// 5 destellos por segundo a ninguna velocidad.
+  void _tickParty() {
+    final every = (2 / speed).round().clamp(2, 4);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    var next = _effectPreset;
+    while (next == _effectPreset) {
+      next = 1 + _random.nextInt(27); // 1..27, sin blanco
+    }
+    _effectPreset = next;
+    _sendPreset(next);
+  }
+
+  /// Therapy: respiración lenta entre pasos de preset de la misma
+  /// familia de tono que el color base (±3 presets, ida y vuelta,
+  /// un paso por segundo a 1x).
+  void _tickTherapy() {
+    final every = (10 / speed).round().clamp(4, 40);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    final base = NachimbongBle.nearestPreset(
+        baseColor.red, baseColor.green, baseColor.blue);
+    _effectStep += _effectDir;
+    if (_effectStep >= 3) {
+      _effectStep = 3;
+      _effectDir = -1;
+    } else if (_effectStep <= -3) {
+      _effectStep = -3;
+      _effectDir = 1;
+    }
+    _effectPreset = (base + _effectStep).clamp(1, 27);
+    _sendPreset(_effectPreset);
+  }
+
+  /// Candle: parpadeo cálido irregular entre los presets 2, 3 y 4
+  /// (naranja, ámbar, amarillo dorado), con esperas al azar.
+  void _tickCandle() {
+    if (_effectWait > 0) {
+      _effectWait--;
+      return;
+    }
+    _effectWait = ((_random.nextInt(5) + 2) / speed).round().clamp(1, 12);
+    const warm = [2, 3, 4];
+    var next = _effectPreset;
+    while (next == _effectPreset) {
+      next = warm[_random.nextInt(warm.length)];
+    }
+    _effectPreset = next;
+    _sendPreset(next);
+  }
+
+  /// Two Color: alterna los dos colores elegidos en la UI
+  /// (colors[0] y colors[1]) cada ~1.5 s a 1x.
+  void _tickTwoColor() {
+    if (colors.length < 2) return;
+    final every = (15 / speed).round().clamp(3, 60);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    _customIndex = (_customIndex + 1) % 2;
+    _sendRgb(colors[_customIndex]);
+  }
+
+  /// Manda un preset de la tabla real vía setRgb (mapea a sí
+  /// mismo) para reusar coalescencia y registro.
+  void _sendPreset(int preset) {
+    final argb = NachimbongBle.presets[preset].argb;
+    _sendRgb(Color(argb));
   }
 
   /// Respiración: el brillo sube y baja (comando A3).

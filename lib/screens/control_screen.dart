@@ -134,6 +134,11 @@ class _ControlScreenState extends State<ControlScreen> {
       }
     }
     await _run('show', () async {
+      if (_engine.activeMode == mode) {
+        // Tocar el efecto activo lo para y regresa al color fijo.
+        await _engine.stop(restoreFixed: true);
+        return;
+      }
       _engine.speed = _speed;
       _engine.fade = _fade;
       _engine.colors = List.of(_showColors);
@@ -297,62 +302,42 @@ class _ControlScreenState extends State<ControlScreen> {
                     _Pill(
                       label: 'Party',
                       icon: Icons.celebration,
-                      selected: false,
+                      selected: showMode == LightMode.party,
                       onTap: _busyAction != null
                           ? null
-                          : () => _run('modo', () async {
-                                await _engine.stop();
-                                await ble.setMode(NachimbongBle.modeParty);
-                                setState(() => _isOn = true);
-                              }),
+                          : () => _startShow(LightMode.party),
                     ),
                     _Pill(
                       label: 'Therapy',
                       icon: Icons.spa,
-                      selected: false,
+                      selected: showMode == LightMode.therapy,
                       onTap: _busyAction != null
                           ? null
-                          : () => _run('modo', () async {
-                                await _engine.stop();
-                                await ble.setMode(NachimbongBle.modeTherapy);
-                                setState(() => _isOn = true);
-                              }),
+                          : () => _startShow(LightMode.therapy),
                     ),
                     _Pill(
                       label: 'Candle',
                       icon: Icons.local_fire_department,
-                      selected: false,
+                      selected: showMode == LightMode.candle,
                       onTap: _busyAction != null
                           ? null
-                          : () => _run('modo', () async {
-                                await _engine.stop();
-                                await ble.setMode(NachimbongBle.modeCandle);
-                                setState(() => _isOn = true);
-                              }),
+                          : () => _startShow(LightMode.candle),
                     ),
                     _Pill(
                       label: 'Two Color',
                       icon: Icons.gradient,
-                      selected: false,
+                      selected: showMode == LightMode.twoColor,
                       onTap: _busyAction != null
                           ? null
-                          : () => _run('modo', () async {
-                                await _engine.stop();
-                                await ble.setMode(NachimbongBle.modeTwoColor);
-                                setState(() => _isOn = true);
-                              }),
+                          : () => _startShow(LightMode.twoColor),
                     ),
                     _Pill(
                       label: 'Rainbow',
                       icon: Icons.waves,
-                      selected: false,
+                      selected: showMode == LightMode.rainbow,
                       onTap: _busyAction != null
                           ? null
-                          : () => _run('modo', () async {
-                                await _engine.stop();
-                                await ble.setMode(NachimbongBle.modeRainbow);
-                                setState(() => _isOn = true);
-                              }),
+                          : () => _startShow(LightMode.rainbow),
                     ),
                   ],
                 ),

@@ -70,12 +70,11 @@ class NachimbongBle extends ChangeNotifier {
   static final Guid txUuid =
       Guid('000092a5-0000-1000-8000-00805f9b34fb'); // notificar (stick -> app)
 
-  // --- Modos de efecto (comando A4) ---
-  static const int modeParty = 1;
-  static const int modeTherapy = 2;
-  static const int modeCandle = 4;
-  static const int modeTwoColor = 5;
-  static const int modeRainbow = 6;
+  // Sin modos nativos A4: en vivo las tramas A4 (Party/Rainbow/
+  // Therapy/Two Color) no tuvieron efecto visible y envenenaron la
+  // sesión (las escrituras A5 siguientes quedaron SIN ACK y el
+  // stick se desconectó segundos después). Los efectos los corre
+  // el motor de shows con presets A5 variante 02.
 
   /// Tabla real de presets 0-27 del comando A5.
   ///
@@ -196,6 +195,15 @@ class NachimbongBle extends ChangeNotifier {
   /// true cuando el color actual es un preset fijo (no RGB, no
   /// show, no modo de efecto): solo ahí reaplica el keep-alive.
   bool _fixedPresetMode = false;
+
+  /// true mientras el motor de shows/efectos manda colores: el
+  /// keep-alive se calla para no pelear con el motor (sus envíos
+  /// ya son la actividad que mantiene vivo al stick).
+  bool _showActive = false;
+  void setShowActive(bool active) => _showActive = active;
+
+  /// Registro visible desde el motor de efectos.
+  void logEffect(String message) => _logLine(message);
 
   /// true mientras corre el ciclo de reconexión automática.
   bool _reconnecting = false;
@@ -439,14 +447,15 @@ class NachimbongBle extends ChangeNotifier {
   /// caídas.) En vivo el stick se desconecta solo ~11-12 s tras
   /// entrar a controles; reaplicar el preset cada 5 s mantiene
   /// actividad de control muy por debajo de ese plazo. Aplica con
-  /// LED encendido en preset/rueda/show (todo pasa por A5 02); en
-  /// modo nativo A4 o apagado no se toca nada.
+  /// LED encendido en preset/rueda/show (todo pasa por A5 02);
+  /// apagado no se toca nada y con el motor de efectos activo
+  /// tampoco (él ya manda la actividad que lo mantiene vivo).
   void _startKeepAlive() {
     _presetKeepAliveTimer?.cancel();
     _presetKeepAliveTimer =
         Timer.periodic(const Duration(seconds: 5), (_) async {
       if (_state != NachimbongState.connected) return;
-      if (!_ledOn || !_fixedPresetMode) return;
+      if (!_ledOn || !_fixedPresetMode || _showActive) return;
       final preset = _currentPresetSent ?? _lastPreset;
       try {
         _logLine('Keep-alive (5 s): reaplicar preset $preset (variante 02)');
@@ -1115,25 +1124,6 @@ class NachimbongBle extends ChangeNotifier {
     _lastBrightness = level.clamp(0, 10);
     _logLine('Brillo $_lastBrightness: no confirmado en este '
         'lightstick, no se manda A3.');
-  }
-
-  /// Modo de efecto: 1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow.
-  Future<void> setMode(int mode) async {
-    _ledOn = true;
-    _fixedPresetMode = false;
-    _currentPresetSent = null;
-    _cancelPendingRgb();
-    // Igual que doParty/doTherapy/doCandle/doTwoColor/doRainbow de
-    // la oficial: una sola trama A4, sin comando precursor.
-    const names = {
-      modeParty: 'Party',
-      modeTherapy: 'Therapy',
-      modeCandle: 'Candle',
-      modeTwoColor: 'Two Color',
-      modeRainbow: 'Rainbow',
-    };
-    _logLine('→ Modo de efecto $mode (${names[mode] ?? '?'})');
-    await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
   }
 
   /// Reinicia el lightstick.
