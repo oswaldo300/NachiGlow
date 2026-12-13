@@ -185,8 +185,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final NachimbongBle _ble = NachimbongBle();
   final SavedDevicesStore _savedDevices = SavedDevicesStore();
+  late final NachimbongBle _ble = NachimbongBle(savedDevices: _savedDevices);
   bool _permissionsOk = false;
 
   /// MACs a las que ya se les ofreció guardar en esta sesión, para
@@ -279,6 +279,10 @@ class _HomePageState extends State<HomePage> {
       mac: mac,
       customName: name,
       lastConnected: DateTime.now(),
+      // PIN del handshake recién hecho: la próxima conexión
+      // confirma directo sin pedir verificación de color.
+      pin1: _ble.lastPin1,
+      pin2: _ble.lastPin2,
     ));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import 'saved_devices.dart';
+
 /// Estado de la conexión con el lightstick.
 enum NachimbongState {
   disconnected,
@@ -46,6 +48,20 @@ class ColorChoice {
 ///    el color que vio. Si acierta, se registra un PIN nuevo con AD
 ///    paso 1 y se confirma con AD paso 2.
 class NachimbongBle extends ChangeNotifier {
+  NachimbongBle({SavedDevicesStore? savedDevices})
+      : _savedDevices = savedDevices;
+
+  /// Almacén de lightsticks guardados, para recordar el PIN por
+  /// MAC y reconectar sin verificación de color.
+  final SavedDevicesStore? _savedDevices;
+
+  /// PIN del último handshake exitoso, para guardarlo junto al
+  /// lightstick cuando el usuario lo nombra por primera vez.
+  int? _lastPin1;
+  int? _lastPin2;
+  int? get lastPin1 => _lastPin1;
+  int? get lastPin2 => _lastPin2;
+
   // --- UUIDs del protocolo V1 ---
   static const String deviceName = 'Stray Kids Light Stick';
   static final Guid serviceUuid = Guid('87011111-ffcc-2222-0000-000000008888');
@@ -560,7 +576,38 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('→ AD: confirmar PIN guardado');
       await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
       _logLine('Handshake AD completo.');
+      await _rememberPin(pin1, pin2);
       return;
+    }
+
+    if (!forceVerification) {
+      // El B7 leyó PIN 00 00: en vivo el stick no conserva el PIN
+      // entre desconexiones y pedía colores en cada conexión. Si
+      // este MAC ya tiene PIN recordado en la app, confirmar con
+      // ese PIN primero; solo si el stick lo rechaza o no responde
+      // se cae a la verificación de color.
+      final stored = await _storedPinForCurrentDevice();
+      if (stored != null) {
+        _logLine('PIN recordado para este lightstick: '
+            '${stored.$1} ${stored.$2}. Confirmando sin colores...');
+        try {
+          await Future.delayed(const Duration(seconds: 1));
+          _logLine('→ AD: confirmar PIN recordado');
+          await _sendAdAndWaitPaso(
+            [0xFF, 0xAD, 0x03, 0x02, stored.$1, stored.$2, 0xFF],
+            2,
+            timeout: const Duration(seconds: 5),
+          );
+          _logLine('Handshake AD completo con PIN recordado, '
+              'sin verificación de color.');
+          await _rememberPin(stored.$1, stored.$2);
+          return;
+        } catch (e) {
+          _logLine('El PIN recordado no sirvió '
+              '(${e.toString().replaceFirst('Exception: ', '')}). '
+              'Paso a verificación de color.');
+        }
+      }
     }
 
     // Sin PIN: verificación de color, como la app oficial.
@@ -613,6 +660,34 @@ class NachimbongBle extends ChangeNotifier {
     await _sendAdAndWaitPaso(
         [0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF], 2);
     _logLine('Handshake AD completo.');
+    await _rememberPin(newPin1, newPin2);
+  }
+
+  /// PIN recordado en la app para el MAC actual, si existe.
+  Future<(int, int)?> _storedPinForCurrentDevice() async {
+    final store = _savedDevices;
+    final mac = connectedMac;
+    if (store == null || mac == null) return null;
+    if (!store.loaded) await store.load();
+    final saved = store.byMac(mac);
+    if (saved == null || !saved.hasPin) return null;
+    return (saved.pin1!, saved.pin2!);
+  }
+
+  /// Guarda el PIN del handshake exitoso: en memoria para el
+  /// diálogo de guardar y en el almacén si ya estaba guardado.
+  Future<void> _rememberPin(int pin1, int pin2) async {
+    _lastPin1 = pin1;
+    _lastPin2 = pin2;
+    final store = _savedDevices;
+    final mac = connectedMac;
+    if (store == null || mac == null) return;
+    try {
+      if (!store.loaded) await store.load();
+      await store.savePin(mac, pin1, pin2);
+    } catch (e) {
+      _logLine('No se pudo recordar el PIN: $e');
+    }
   }
 
   /// Envía B7 y espera la respuesta; hasta 3 intentos, con 3 s
@@ -645,7 +720,8 @@ class NachimbongBle extends ChangeNotifier {
   /// se crea después de escribir, la respuesta llega sin nadie
   /// esperándola, se pierde y el handshake "tarda demasiado" aunque
   /// en realidad salió bien.
-  Future<List<int>> _sendAdAndWaitPaso(List<int> frame, int paso) async {
+  Future<List<int>> _sendAdAndWaitPaso(List<int> frame, int paso,
+      {Duration timeout = const Duration(seconds: 10)}) async {
     _bufferedAdFrame = null;
     _adCompleter = Completer<List<int>>();
     try {
@@ -654,7 +730,7 @@ class NachimbongBle extends ChangeNotifier {
       _adCompleter = null;
       rethrow;
     }
-    return _waitAdPaso(paso);
+    return _waitAdPaso(paso, timeout: timeout);
   }
 
   /// Espera una respuesta AD con el paso indicado. La espera debe
@@ -667,8 +743,9 @@ class NachimbongBle extends ChangeNotifier {
   /// (en vivo se vio B0; igual B4 termina en 46 y B7 en A9), así
   /// que nunca se valida ese byte. resultado 1 = ok; 0, 2 o 3 =
   /// rechazo del lightstick.
-  Future<List<int>> _waitAdPaso(int paso) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 10));
+  Future<List<int>> _waitAdPaso(int paso,
+      {Duration timeout = const Duration(seconds: 10)}) async {
+    final deadline = DateTime.now().add(timeout);
     while (true) {
       List<int> frame;
       final buffered = _bufferedAdFrame;

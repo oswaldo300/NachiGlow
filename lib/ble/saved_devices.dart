@@ -13,17 +13,36 @@ class SavedLightstick {
     required this.mac,
     required this.customName,
     required this.lastConnected,
+    this.pin1,
+    this.pin2,
   });
 
   final String mac;
   final String customName;
   final DateTime lastConnected;
 
-  SavedLightstick copyWith({String? customName, DateTime? lastConnected}) {
+  /// PIN del handshake AD, recordado por MAC. En vivo el stick no
+  /// lo conserva entre desconexiones (el B7 vuelve a leer 00 00),
+  /// así que la app lo guarda para confirmar directo sin pedir la
+  /// verificación de color en cada conexión. Nulo en guardados
+  /// viejos o si aún no se conoce.
+  final int? pin1;
+  final int? pin2;
+
+  bool get hasPin => pin1 != null && pin2 != null && (pin1 != 0 || pin2 != 0);
+
+  SavedLightstick copyWith({
+    String? customName,
+    DateTime? lastConnected,
+    int? pin1,
+    int? pin2,
+  }) {
     return SavedLightstick(
       mac: mac,
       customName: customName ?? this.customName,
       lastConnected: lastConnected ?? this.lastConnected,
+      pin1: pin1 ?? this.pin1,
+      pin2: pin2 ?? this.pin2,
     );
   }
 
@@ -31,6 +50,8 @@ class SavedLightstick {
         'mac': mac,
         'customName': customName,
         'lastConnected': lastConnected.toIso8601String(),
+        if (pin1 != null) 'pin1': pin1,
+        if (pin2 != null) 'pin2': pin2,
       };
 
   factory SavedLightstick.fromJson(Map<String, dynamic> json) {
@@ -40,6 +61,9 @@ class SavedLightstick {
       lastConnected:
           DateTime.tryParse(json['lastConnected'] as String? ?? '') ??
               DateTime.fromMillisecondsSinceEpoch(0),
+      // Compatibilidad hacia atrás: guardados sin PIN dan nulo.
+      pin1: (json['pin1'] as num?)?.toInt(),
+      pin2: (json['pin2'] as num?)?.toInt(),
     );
   }
 
@@ -120,6 +144,16 @@ class SavedDevicesStore extends ChangeNotifier {
     final existing = byMac(mac);
     if (existing == null) return;
     await upsert(existing.copyWith(lastConnected: DateTime.now()));
+  }
+
+  /// Recuerda el PIN del handshake para un guardado existente. Si
+  /// el lightstick aún no está guardado no crea entrada: el PIN
+  /// viaja en el diálogo de guardar (ver main.dart).
+  Future<void> savePin(String mac, int pin1, int pin2) async {
+    final existing = byMac(mac);
+    if (existing == null) return;
+    if (existing.pin1 == pin1 && existing.pin2 == pin2) return;
+    await upsert(existing.copyWith(pin1: pin1, pin2: pin2));
   }
 
   Future<void> rename(String mac, String customName) async {
