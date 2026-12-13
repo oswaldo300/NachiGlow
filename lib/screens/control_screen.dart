@@ -248,6 +248,11 @@ class _ControlScreenState extends State<ControlScreen> {
               ),
               const SizedBox(height: 22),
               const _SectionTitle('Brillo'),
+              const SizedBox(height: 4),
+              const Text(
+                'Brillo no confirmado en este lightstick',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
               const SizedBox(height: 10),
               _GlassCard(
                 padding:
@@ -263,9 +268,9 @@ class _ControlScreenState extends State<ControlScreen> {
                         max: 10,
                         divisions: 10,
                         label: '${_brightness.toInt()}',
-                        onChanged: (v) => setState(() => _brightness = v),
-                        onChangeEnd: (_) => _run('brillo',
-                            () => ble.setBrightness(_brightness.toInt())),
+                        // Deshabilitado: el A3 nunca tuvo efecto en
+                        // vivo y es sospechoso de las caídas.
+                        onChanged: null,
                       ),
                     ),
                     const Icon(Icons.brightness_high,
@@ -894,7 +899,6 @@ class _RedSlider extends StatelessWidget {
     required this.onChanged,
     this.divisions,
     this.label,
-    this.onChangeEnd,
   });
 
   final double value;
@@ -902,8 +906,7 @@ class _RedSlider extends StatelessWidget {
   final double max;
   final int? divisions;
   final String? label;
-  final ValueChanged<double> onChanged;
-  final ValueChanged<double>? onChangeEnd;
+  final ValueChanged<double>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -923,7 +926,6 @@ class _RedSlider extends StatelessWidget {
         divisions: divisions,
         label: label,
         onChanged: onChanged,
-        onChangeEnd: onChangeEnd,
       ),
     );
   }

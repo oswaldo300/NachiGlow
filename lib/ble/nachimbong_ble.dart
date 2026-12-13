@@ -183,9 +183,11 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('Verificación de color forzada para la próxima conexión.');
   }
 
-  /// Reaplica el preset fijo cada 20 s: la variante A5 con último
-  /// byte 02 es la de verificación (preview) y podría apagarse sola
-  /// tras un tiempo; reaplicarla evita que el color se apague.
+  /// Reaplica el preset actual cada 5 s: en vivo el stick se cae
+  /// ~11-12 s después de entrar a controles (desconexión iniciada
+  /// por él, código 0), así que el keep-alive va muy por debajo de
+  /// ese plazo. La variante A5 02 es además la de verificación
+  /// (preview) y podría apagarse sola tras un tiempo.
   Timer? _presetKeepAliveTimer;
 
   /// LED encendido según el último comando de control.
@@ -212,15 +214,11 @@ class NachimbongBle extends ChangeNotifier {
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 1;
 
-  /// Último brillo elegido (0-10).
+  /// Último brillo elegido en la UI (0-10). NO se manda: el A3
+  /// nunca tuvo RX ni efecto visible en vivo y es sospechoso de
+  /// las caídas ~11-12 s tras entrar a controles. Se guarda solo
+  /// para cuando se confirme un comando de brillo que funcione.
   int _lastBrightness = 10;
-
-  /// Último brillo que de verdad salió por A3 en esta conexión.
-  /// Tras preset y encendido solo se reaplica si cambió: cada
-  /// escritura extra es presión sobre un enlace que ya se ha caído
-  /// segundos después de tocar un preset. null = aún no sale en
-  /// esta conexión, así que el primer encendido sí lo manda.
-  int? _lastBrightnessSent;
 
   /// Último color RGB aplicado, para reaplicarlo tras encender.
   List<int> _lastRgb = const [0xE0, 0x11, 0x3A];
@@ -435,22 +433,24 @@ class NachimbongBle extends ChangeNotifier {
     _startKeepAlive();
   }
 
-  /// Keep-alive de preset fijo cada 20 s. (El sondeo de batería
-  /// B2 cada 25 s se quitó: nunca respondió en vivo y solo metía
-  /// presión de escritura antes de las desconexiones.)
+  /// Keep-alive cada 5 s reaplicando el preset actual. (El sondeo
+  /// de batería B2 se quitó: nunca respondió en vivo. El A3 de
+  /// brillo también: sin RX ni efecto, y sospechoso de las
+  /// caídas.) En vivo el stick se desconecta solo ~11-12 s tras
+  /// entrar a controles; reaplicar el preset cada 5 s mantiene
+  /// actividad de control muy por debajo de ese plazo. Aplica con
+  /// LED encendido en preset/rueda/show (todo pasa por A5 02); en
+  /// modo nativo A4 o apagado no se toca nada.
   void _startKeepAlive() {
-    // Precaución: la variante A5 02 (preview de verificación) es la
-    // única que ha prendido un color en vivo y podría tener apagado
-    // automático. En preset fijo con LED encendido se reaplica cada
-    // 20 s; en RGB/shows/modos no se toca nada.
     _presetKeepAliveTimer?.cancel();
     _presetKeepAliveTimer =
-        Timer.periodic(const Duration(seconds: 20), (_) async {
+        Timer.periodic(const Duration(seconds: 5), (_) async {
       if (_state != NachimbongState.connected) return;
       if (!_ledOn || !_fixedPresetMode) return;
+      final preset = _currentPresetSent ?? _lastPreset;
       try {
-        _logLine('Keep-alive: reaplicar preset $_lastPreset (variante 02)');
-        await _write([0xFF, 0xA5, 0x02, _lastPreset & 0xFF, 0x02, 0xFF]);
+        _logLine('Keep-alive (5 s): reaplicar preset $preset (variante 02)');
+        await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
       } catch (e) {
         _logLine('Keep-alive de preset falló: $e');
       }
@@ -926,7 +926,6 @@ class NachimbongBle extends ChangeNotifier {
     _rxChar = null;
     _txChar = null;
     _batteryLevel = null;
-    _lastBrightnessSent = null;
     _currentPresetSent = null;
     _verificationOptions = [];
   }
@@ -970,8 +969,8 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Comandos de control ----------------
 
-  /// Enciende el LED reaplicando el último preset (o el indicado),
-  /// brillo al máximo y el último RGB, con pausas entre comandos.
+  /// Enciende el LED reaplicando el último preset (o el indicado).
+  /// Sin A3 de brillo: nunca respondió ni tuvo efecto en vivo.
   /// El preset 0 de la app oficial es blanco total, por eso aquí se
   /// usa el último color en vez del 0: encender nunca debe dejar el
   /// stick en blanco salvo que el usuario haya elegido blanco.
@@ -979,7 +978,7 @@ class NachimbongBle extends ChangeNotifier {
     final p = preset ?? _lastPreset;
     _lastPreset = p;
     _cancelPendingRgb();
-    // A5 y enseguida A3, sin A9 después. OJO con el último byte del
+    // Solo A5, sin A3 ni A9 después. OJO con el último byte del
     // A5: la app oficial usa 01 en doLedOn/doColor y 02 solo en el
     // preview de verificación, pero en vivo la variante 01 NUNCA
     // prendió un color y la 02 sí (azul de verificación, con RX
@@ -988,18 +987,8 @@ class NachimbongBle extends ChangeNotifier {
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = p;
-    _logLine('→ Encender LED (preset $p, variante 02)'
-        '${_lastBrightnessSent == _lastBrightness ? '' : ' + brillo $_lastBrightness'}');
+    _logLine('→ Encender LED (preset $p, variante 02)');
     await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x02, 0xFF]);
-    await _sendBrightnessIfChanged();
-  }
-
-  /// Manda el A3 solo si el brillo cambió desde la última vez que
-  /// salió en esta conexión.
-  Future<void> _sendBrightnessIfChanged() async {
-    if (_lastBrightnessSent == _lastBrightness) return;
-    _lastBrightnessSent = _lastBrightness;
-    await _write([0xFF, 0xA3, 0x01, _lastBrightness & 0xFF, 0xFF]);
   }
 
   /// Apaga el LED.
@@ -1110,19 +1099,18 @@ class NachimbongBle extends ChangeNotifier {
     _currentPresetSent = index;
     // Variante 02: la única que ha prendido color en vivo (ver
     // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
-    _logLine('→ Color preset $index (variante 02)'
-        '${_lastBrightnessSent == _lastBrightness ? '' : ' + brillo $_lastBrightness'}');
+    _logLine('→ Color preset $index (variante 02)');
     await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x02, 0xFF]);
-    await _sendBrightnessIfChanged();
   }
 
-  /// Brillo 0-10 (10 = máximo).
+  /// Brillo 0-10 elegido en la UI. NO manda trama: el A3 nunca
+  /// tuvo RX ni efecto visible en este lightstick y es sospechoso
+  /// de las caídas tras entrar a controles. Solo se recuerda el
+  /// nivel por si aparece un comando de brillo confirmado.
   Future<void> setBrightness(int level) async {
-    final l = level.clamp(0, 10);
-    _lastBrightness = l;
-    _lastBrightnessSent = l;
-    _logLine('→ Brillo $l');
-    await _write([0xFF, 0xA3, 0x01, l, 0xFF]);
+    _lastBrightness = level.clamp(0, 10);
+    _logLine('Brillo $_lastBrightness: no confirmado en este '
+        'lightstick, no se manda A3.');
   }
 
   /// Modo de efecto: 1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow.
