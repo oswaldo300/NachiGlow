@@ -52,6 +52,7 @@ class _ControlScreenState extends State<ControlScreen> {
   NachimbongBle get ble => widget.ble;
 
   Future<void> _run(String label, Future<void> Function() action) async {
+    if (_busyAction != null) return;
     setState(() => _busyAction = label);
     try {
       await action();
@@ -193,6 +194,9 @@ class _ControlScreenState extends State<ControlScreen> {
                 child: ColorPicker(
                   pickerColor: _color,
                   onColorChanged: (c) {
+                    // Color fijo manda: si un show estaba corriendo,
+                    // pararlo para que no pise este color.
+                    if (_engine.isRunning) _engine.stop();
                     setState(() {
                       _color = c;
                       _isOn = true;
@@ -228,6 +232,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _run('color preset', () async {
+                                await _engine.stop();
                                 await ble.setPreset(i);
                                 setState(() {
                                   _color = c;
@@ -289,6 +294,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _run('modo', () async {
+                                await _engine.stop();
                                 await ble.setMode(NachimbongBle.modeParty);
                                 setState(() => _isOn = true);
                               }),
@@ -300,6 +306,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _run('modo', () async {
+                                await _engine.stop();
                                 await ble.setMode(NachimbongBle.modeTherapy);
                                 setState(() => _isOn = true);
                               }),
@@ -311,6 +318,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _run('modo', () async {
+                                await _engine.stop();
                                 await ble.setMode(NachimbongBle.modeCandle);
                                 setState(() => _isOn = true);
                               }),
@@ -322,6 +330,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _run('modo', () async {
+                                await _engine.stop();
                                 await ble.setMode(NachimbongBle.modeTwoColor);
                                 setState(() => _isOn = true);
                               }),
@@ -333,6 +342,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _run('modo', () async {
+                                await _engine.stop();
                                 await ble.setMode(NachimbongBle.modeRainbow);
                                 setState(() => _isOn = true);
                               }),

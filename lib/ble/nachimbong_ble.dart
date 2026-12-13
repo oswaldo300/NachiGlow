@@ -114,6 +114,23 @@ class NachimbongBle extends ChangeNotifier {
   /// true mientras corre el ciclo de reconexión automática.
   bool _reconnecting = false;
 
+  /// Guardia de vuelo único: una sola conexión a la vez. Sin esto,
+  /// tocar el dispositivo dos veces lanzaba dos flujos de conexión
+  /// concurrentes (discoverServices y setNotifyValue repetidos en el
+  /// log) que se pisaban entre sí.
+  bool _connecting = false;
+
+  /// Cola de escrituras: todas las tramas salen en serie, nunca dos
+  /// writeCharacteristic al mismo tiempo.
+  Future<void> _writeChain = Future<void>.value();
+
+  /// Último preset usado (por defecto rojo, preset 1; el 0 es
+  /// blanco). El encendido lo reaplica en vez de dejar blanco total.
+  int _lastPreset = 1;
+
+  /// Último color RGB aplicado, para reaplicarlo tras encender.
+  List<int> _lastRgb = const [0xE0, 0x11, 0x3A];
+
   // ---------------- Escaneo ----------------
 
   Future<void> startScan() async {
@@ -157,12 +174,23 @@ class NachimbongBle extends ChangeNotifier {
   // ---------------- Conexión + handshake ----------------
 
   Future<void> connect(BluetoothDevice device) async {
-    await stopScan();
-    _device = device;
-    _intentionalDisconnect = false;
-    _reconnecting = false;
-    _error = null;
+    // Vuelo único: si ya hay una conexión en curso o establecida,
+    // ignorar toques extra en vez de lanzar otro flujo en paralelo.
+    if (_connecting ||
+        _state == NachimbongState.connecting ||
+        _state == NachimbongState.handshaking ||
+        _state == NachimbongState.verifyingColor ||
+        _state == NachimbongState.connected) {
+      _logLine('Ya hay una conexión en curso; toque ignorado.');
+      return;
+    }
+    _connecting = true;
     try {
+      await stopScan();
+      _device = device;
+      _intentionalDisconnect = false;
+      _reconnecting = false;
+      _error = null;
       await _connectAndHandshake(device);
     } catch (e) {
       _error = e.toString().replaceFirst('Exception: ', '');
@@ -170,6 +198,8 @@ class NachimbongBle extends ChangeNotifier {
       _intentionalDisconnect = true;
       await _cleanupConnection();
       _setState(NachimbongState.error);
+    } finally {
+      _connecting = false;
     }
   }
 
@@ -266,6 +296,7 @@ class NachimbongBle extends ChangeNotifier {
     // RGB directo no lo volvía a prender. Prenderlo aquí, siempre.
     _logLine('Handshake listo. Prendiendo el lightstick...');
     await powerOn();
+    await setRgb(_lastRgb[0], _lastRgb[1], _lastRgb[2]);
     try {
       await requestBattery();
     } catch (e) {
@@ -296,8 +327,20 @@ class NachimbongBle extends ChangeNotifier {
   /// PIN ya guardado va directo por B7 + AD). La desconexión manual
   /// nunca llega aquí.
   Future<void> _scheduleReconnect() async {
+    // La reconexión comparte la guardia de vuelo único con la
+    // conexión manual: nunca corren dos flujos a la vez.
+    if (_reconnecting || _connecting) return;
+    _connecting = true;
+    try {
+      await _reconnectLoop();
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  Future<void> _reconnectLoop() async {
     final device = _device;
-    if (device == null || _reconnecting) return;
+    if (device == null) return;
     _reconnecting = true;
     _stopKeepAlive();
     const waits = [Duration(seconds: 2), Duration(seconds: 4)];
@@ -431,6 +474,7 @@ class NachimbongBle extends ChangeNotifier {
 
     // Sin PIN: verificación de color, como la app oficial.
     final target = colorChoices[Random().nextInt(colorChoices.length)];
+    _lastPreset = target.preset;
     _verificationOptions = List.of(colorChoices);
     _colorCompleter = Completer<int>();
     _setState(NachimbongState.verifyingColor);
@@ -626,10 +670,14 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Comandos de control ----------------
 
-  /// Enciende el LED (color 0) y pone brillo al máximo, como la app oficial.
-  Future<void> powerOn() async {
-    _logLine('→ Encender LED + brillo máximo');
-    await _write([0xFF, 0xA5, 0x02, 0x00, 0x01, 0xFF]);
+  /// Enciende el LED reaplicando el último preset (o el indicado) y
+  /// pone brillo al máximo. El preset 0 de la app oficial es blanco
+  /// total, por eso aquí se usa el último color en vez del 0.
+  Future<void> powerOn({int? preset}) async {
+    final p = preset ?? _lastPreset;
+    _lastPreset = p;
+    _logLine('→ Encender LED (preset $p) + brillo máximo');
+    await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x01, 0xFF]);
     await _write([0xFF, 0xA3, 0x01, 0x0A, 0xFF]);
   }
 
@@ -641,22 +689,28 @@ class NachimbongBle extends ChangeNotifier {
 
   /// Color RGB directo (0-255 por canal). El más útil.
   Future<void> setRgb(int r, int g, int b) async {
+    _lastRgb = [r & 0xFF, g & 0xFF, b & 0xFF];
+    _logLine('→ Color RGB ($r, $g, $b)');
     await _write([0xFF, 0xA9, 0x03, r & 0xFF, g & 0xFF, b & 0xFF, 0xFF]);
   }
 
   /// Color preset del slider (índice 0-27).
   Future<void> setPreset(int index) async {
+    _lastPreset = index;
+    _logLine('→ Color preset $index');
     await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x01, 0xFF]);
   }
 
   /// Brillo 0-10 (10 = máximo).
   Future<void> setBrightness(int level) async {
     final l = level.clamp(0, 10);
+    _logLine('→ Brillo $l');
     await _write([0xFF, 0xA3, 0x01, l, 0xFF]);
   }
 
   /// Modo de efecto: 1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow.
   Future<void> setMode(int mode) async {
+    _logLine('→ Modo de efecto $mode');
     await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
   }
 
@@ -672,17 +726,31 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Utilidades ----------------
 
-  Future<void> _write(List<int> bytes) async {
+  /// Encola la trama: todas las escrituras salen en serie con una
+  /// pausa de 40 ms entre cada una, nunca en paralelo.
+  Future<void> _write(List<int> bytes) {
+    final task = _writeChain.then((_) async {
+      await _writeNow(bytes);
+      await Future.delayed(const Duration(milliseconds: 40));
+    });
+    // La cadena sigue aunque esta escritura falle; el error sí llega
+    // a quien llamó a _write.
+    _writeChain = task.catchError((_) {});
+    return task;
+  }
+
+  Future<void> _writeNow(List<int> bytes) async {
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
     // Preferir escritura sin respuesta, como la app oficial; algunos
     // sticks ignoran comandos que esperan confirmación GATT.
+    // Cada trama TX queda en el registro en hexadecimal.
     if (props.writeWithoutResponse) {
+      _logLine('→ TX: ${_hex(bytes)}');
       await _rxChar!.write(bytes, withoutResponse: true);
-      _logLine('→ TX (sin respuesta): ${_hex(bytes)}');
     } else if (props.write) {
+      _logLine('→ TX: ${_hex(bytes)} (con respuesta)');
       await _rxChar!.write(bytes, withoutResponse: false);
-      _logLine('→ TX (con respuesta): ${_hex(bytes)}');
     } else {
       throw StateError('La característica 92a4 no permite escribir.');
     }

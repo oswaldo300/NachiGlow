@@ -316,7 +316,9 @@ class _ScanScreenState extends State<ScanScreen> {
                     return _DeviceTile(
                       result: result,
                       enabled: !isBusy,
-                      onTap: () => ble.connect(result.device),
+                      // Sin onTap mientras conecta: un segundo toque
+                      // lanzaba otro flujo de conexión en paralelo.
+                      onTap: isBusy ? null : () => ble.connect(result.device),
                     );
                   },
                 ),
@@ -621,7 +623,7 @@ class _DeviceTile extends StatelessWidget {
 
   final ScanResult result;
   final bool enabled;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
