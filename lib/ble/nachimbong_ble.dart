@@ -113,6 +113,20 @@ class NachimbongBle extends ChangeNotifier {
 
   bool _intentionalDisconnect = false;
 
+  /// Si está activo, el próximo handshake pide verificación de
+  /// color aunque el stick ya tenga PIN guardado. Lo consume el
+  /// handshake al arrancar (se apaga solo).
+  bool _forceColorVerification = false;
+
+  /// MAC del dispositivo actual, para lightsticks guardados.
+  String? get connectedMac => _device?.remoteId.str;
+
+  /// Fuerza la verificación de color en la próxima conexión.
+  void forceColorVerificationNextConnect() {
+    _forceColorVerification = true;
+    _logLine('Verificación de color forzada para la próxima conexión.');
+  }
+
   /// Temporizador de keep-alive: pide batería cada 25 s para que el
   /// enlace no se duerma ni se caiga por inactividad.
   Timer? _keepAliveTimer;
@@ -220,6 +234,13 @@ class NachimbongBle extends ChangeNotifier {
     } finally {
       _connecting = false;
     }
+  }
+
+  /// Conexión rápida a un lightstick guardado, directo por su MAC
+  /// sin esperar al escaneo. Pasa por la misma guardia de vuelo
+  /// único y el mismo handshake que la conexión normal.
+  Future<void> connectByMac(String mac) {
+    return connect(BluetoothDevice.fromId(mac));
   }
 
   /// Conexión GATT completa + handshake + encendido. Se usa tanto en
@@ -485,7 +506,15 @@ class NachimbongBle extends ChangeNotifier {
     final pin2 = b7.length > 11 ? b7[11] : 0;
     _logLine('PIN guardado en el lightstick: $pin1 $pin2');
 
-    if (pin1 != 0 || pin2 != 0) {
+    // La verificación forzada se consume aquí: corre la de color
+    // aunque ya haya PIN, y no se repite en conexiones siguientes.
+    final forceVerification = _forceColorVerification;
+    _forceColorVerification = false;
+    if (forceVerification) {
+      _logLine('Verificación de color forzada: se ignora el PIN guardado.');
+    }
+
+    if (!forceVerification && (pin1 != 0 || pin2 != 0)) {
       // Ya tiene PIN: confirmar directo con el PIN leído del B7.
       await Future.delayed(const Duration(seconds: 1));
       _logLine('→ AD: confirmar PIN guardado');

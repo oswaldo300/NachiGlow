@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../ble/nachimbong_ble.dart';
+import '../ble/saved_devices.dart';
 
 /// Pantalla principal: banner, pasarela V1/V2, escaneo y conexión.
 ///
@@ -12,11 +13,13 @@ class ScanScreen extends StatefulWidget {
   const ScanScreen({
     super.key,
     required this.ble,
+    required this.savedDevices,
     required this.permissionsOk,
     required this.onRequestPermissions,
   });
 
   final NachimbongBle ble;
+  final SavedDevicesStore savedDevices;
   final bool permissionsOk;
   final VoidCallback onRequestPermissions;
 
@@ -33,6 +36,16 @@ class _ScanScreenState extends State<ScanScreen> {
 
   NachimbongBle get ble => widget.ble;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.savedDevices.addListener(_onSavedChanged);
+  }
+
+  void _onSavedChanged() {
+    if (mounted) setState(() {});
+  }
+
   // Fotos reales de producto (CDN de tiendas, fondo blanco).
   static const String _v1ImageUrl =
       'https://shopidollookbook.com/cdn/shop/products/O1CN01xtTLlP1Bs2iakKs2E__0.jpg?v=1683308268';
@@ -41,6 +54,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
   @override
   void dispose() {
+    widget.savedDevices.removeListener(_onSavedChanged);
     _pageController.dispose();
     _logScrollController.dispose();
     super.dispose();
@@ -77,6 +91,72 @@ class _ScanScreenState extends State<ScanScreen> {
         duration: Duration(seconds: 2),
       ),
     );
+  }
+
+  Future<void> _renameSaved(SavedLightstick saved) async {
+    final controller = TextEditingController(text: saved.customName);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0308),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Renombrar lightstick'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Nombre',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    await widget.savedDevices.rename(saved.mac, name);
+  }
+
+  Future<void> _forgetSaved(SavedLightstick saved) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0308),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Olvidar lightstick'),
+        content: Text(
+          '"${saved.customName}" dejará de aparecer en Mis lightsticks. '
+          'Podrás encontrarlo de nuevo con el escaneo normal.',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Olvidar'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await widget.savedDevices.forget(saved.mac);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Se olvidó "${saved.customName}"')),
+      );
+    }
   }
 
   /// Envuelve cada tarjeta de la pasarela con un efecto suave de
@@ -298,6 +378,47 @@ class _ScanScreenState extends State<ScanScreen> {
                       ],
                     ),
                   ),
+                  if (widget.savedDevices.devices.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      child: Text(
+                        'MIS LIGHTSTICKS',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 2.2,
+                          color: Colors.white54,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final saved in widget.savedDevices.devices)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _SavedDeviceCard(
+                          saved: saved,
+                          enabled: !isBusy,
+                          onTap: isBusy
+                              ? null
+                              : () {
+                                  if (!widget.permissionsOk) {
+                                    widget.onRequestPermissions();
+                                    return;
+                                  }
+                                  ble.connectByMac(saved.mac);
+                                },
+                          onRename: () => _renameSaved(saved),
+                          onForceVerification: isBusy
+                              ? null
+                              : () {
+                                  ble.forceColorVerificationNextConnect();
+                                  ble.connectByMac(saved.mac);
+                                },
+                          onForget: () => _forgetSaved(saved),
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: 14),
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 20),
@@ -346,6 +467,8 @@ class _ScanScreenState extends State<ScanScreen> {
                         final result = ble.scanResults[i];
                         return _DeviceTile(
                           result: result,
+                          saved: widget.savedDevices
+                              .byMac(result.device.remoteId.str),
                           enabled: !isBusy,
                           // Sin onTap mientras conecta: un segundo toque
                           // lanzaba otro flujo de conexión en paralelo.
@@ -799,11 +922,16 @@ class _LightstickCard extends StatelessWidget {
 class _DeviceTile extends StatelessWidget {
   const _DeviceTile({
     required this.result,
+    required this.saved,
     required this.enabled,
     required this.onTap,
   });
 
   final ScanResult result;
+
+  /// Si este MAC ya está guardado, se muestra su nombre
+  /// personalizado en vez del nombre crudo del Bluetooth.
+  final SavedLightstick? saved;
   final bool enabled;
   final VoidCallback? onTap;
 
@@ -858,17 +986,180 @@ class _DeviceTile extends StatelessWidget {
             ),
             child: const Icon(Icons.bluetooth, color: Colors.white),
           ),
-          title: Text(
-            result.device.platformName.isEmpty
-                ? '(sin nombre)'
-                : result.device.platformName,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  saved?.customName ??
+                      (result.device.platformName.isEmpty
+                          ? '(sin nombre)'
+                          : result.device.platformName),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (saved != null) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0113A).withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: const Color(0xFFE0113A).withOpacity(0.55),
+                    ),
+                  ),
+                  child: const Text(
+                    'Guardado',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFFF4D6D),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           subtitle: Text(
             '${result.device.remoteId} · ${result.rssi} dBm',
             style: const TextStyle(color: Colors.white54),
           ),
           trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+          enabled: enabled,
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+}
+
+/// Tarjeta de un lightstick guardado: nombre personalizado, MAC,
+/// última conexión y menú (renombrar, forzar verificación, olvidar).
+/// Tocarla conecta directo por MAC, sin esperar al escaneo.
+class _SavedDeviceCard extends StatelessWidget {
+  const _SavedDeviceCard({
+    required this.saved,
+    required this.enabled,
+    required this.onTap,
+    required this.onRename,
+    required this.onForceVerification,
+    required this.onForget,
+  });
+
+  final SavedLightstick saved;
+  final bool enabled;
+  final VoidCallback? onTap;
+  final VoidCallback onRename;
+  final VoidCallback? onForceVerification;
+  final VoidCallback onForget;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            const Color(0xFFE0113A).withOpacity(0.16),
+            const Color(0xFF2A050B).withOpacity(0.65),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: const Color(0xFFE0113A).withOpacity(0.45),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFE0113A).withOpacity(0.16),
+            blurRadius: 20,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFFF4D6D),
+                  Color(0xFFE0113A),
+                  Color(0xFF9E0B25),
+                ],
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFE0113A).withOpacity(0.45),
+                  blurRadius: 14,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            child: const Icon(Icons.bluetooth_connected, color: Colors.white),
+          ),
+          title: Text(
+            saved.customName,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+          ),
+          subtitle: Text(
+            '${saved.mac} · Última conexión ${saved.lastConnectedRelative}',
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+          trailing: PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, color: Colors.white70),
+            color: const Color(0xFF1A0308),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            onSelected: (value) {
+              switch (value) {
+                case 'rename':
+                  onRename();
+                case 'verify':
+                  onForceVerification?.call();
+                case 'forget':
+                  onForget();
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'rename',
+                child: ListTile(
+                  leading: Icon(Icons.edit_outlined),
+                  title: Text('Renombrar'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'verify',
+                child: ListTile(
+                  leading: Icon(Icons.palette_outlined),
+                  title: Text('Forzar verificación de color'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'forget',
+                child: ListTile(
+                  leading: Icon(Icons.delete_outline),
+                  title: Text('Olvidar'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
+          ),
           enabled: enabled,
           onTap: onTap,
         ),

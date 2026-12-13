@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'ble/nachimbong_ble.dart';
+import 'ble/saved_devices.dart';
 import 'screens/control_screen.dart';
 import 'screens/scan_screen.dart';
 
@@ -185,12 +186,18 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final NachimbongBle _ble = NachimbongBle();
+  final SavedDevicesStore _savedDevices = SavedDevicesStore();
   bool _permissionsOk = false;
+
+  /// MACs a las que ya se les ofreció guardar en esta sesión, para
+  /// no repetir el diálogo si el usuario lo salta o reconecta.
+  final Set<String> _savePromptedMacs = {};
 
   @override
   void initState() {
     super.initState();
     _ble.addListener(_onBleChange);
+    _savedDevices.load();
     _requestPermissions();
   }
 
@@ -198,11 +205,86 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _ble.removeListener(_onBleChange);
     _ble.dispose();
+    _savedDevices.dispose();
     super.dispose();
   }
 
   void _onBleChange() {
     if (mounted) setState(() {});
+    _maybePromptSaveDevice();
+  }
+
+  /// Tras el primer emparejamiento exitoso con un lightstick no
+  /// guardado, ofrece guardarlo con nombre personalizado. Si ya
+  /// estaba guardado, solo actualiza su última conexión.
+  void _maybePromptSaveDevice() {
+    if (_ble.state != NachimbongState.connected) return;
+    final mac = _ble.connectedMac;
+    if (mac == null || !_savedDevices.loaded) return;
+    if (_savedDevices.byMac(mac) != null) {
+      _savedDevices.touch(mac);
+      return;
+    }
+    if (_savePromptedMacs.contains(mac)) return;
+    _savePromptedMacs.add(mac);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showSaveDeviceDialog(mac);
+    });
+  }
+
+  Future<void> _showSaveDeviceDialog(String mac) async {
+    final controller = TextEditingController(text: 'Lightstick de ');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0308),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Guardar lightstick'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Ponle un nombre para reconocerlo y conectar más rápido '
+              'la próxima vez, sin buscarlo en el escaneo.',
+              style: TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Nombre',
+                hintText: 'Lightstick de...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Ahora no'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    await _savedDevices.upsert(SavedLightstick(
+      mac: mac,
+      customName: name,
+      lastConnected: DateTime.now(),
+    ));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Guardado como "$name"')),
+      );
+    }
   }
 
   Future<void> _requestPermissions() async {
@@ -223,6 +305,7 @@ class _HomePageState extends State<HomePage> {
     }
     return ScanScreen(
       ble: _ble,
+      savedDevices: _savedDevices,
       permissionsOk: _permissionsOk,
       onRequestPermissions: _requestPermissions,
     );
