@@ -64,7 +64,6 @@ class LightShowEngine extends ChangeNotifier {
 
   // Estado interno de los shows.
   double _phase = 0; // 0..1 (degradado) o radianes (respiración)
-  double _hue = 0;
   int _customIndex = 0;
   int _dwellTick = 0;
   bool _strobeOn = false;
@@ -83,7 +82,6 @@ class LightShowEngine extends ChangeNotifier {
     activeMode = mode;
     if (color != null) baseColor = color;
     _phase = 0;
-    _hue = 0;
     _customIndex = 0;
     _dwellTick = 0;
     _strobeOn = false;
