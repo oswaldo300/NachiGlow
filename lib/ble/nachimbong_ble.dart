@@ -1128,6 +1128,7 @@ class NachimbongBle extends ChangeNotifier {
       // ya; un fallo de escritura solo se registra.
       _sendPresetFrame(pending.preset).catchError((Object e) {
         _logLine('Escritura de color falló: $e');
+        return false;
       });
       completer?.complete();
       // Si mientras salía llegó otro color, programar su salida.
