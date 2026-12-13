@@ -634,7 +634,13 @@ class _DeviceTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Colors.white10),
       ),
-      child: ListTile(
+      // Material propio transparente: sin esto, el DecoratedBox de
+      // cristal tapa el fondo y el splash del ListTile y Flutter
+      // lanza la excepción "ListTile background color or ink
+      // splashes may be invisible" en cada reconstrucción.
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
         leading: Container(
           width: 44,
@@ -660,6 +666,7 @@ class _DeviceTile extends StatelessWidget {
         trailing: const Icon(Icons.chevron_right, color: Colors.white54),
         enabled: enabled,
         onTap: onTap,
+        ),
       ),
     );
   }
