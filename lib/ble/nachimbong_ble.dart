@@ -34,7 +34,9 @@ class ColorChoice {
 /// `FF <opcode> <len> <payload...> FF`.
 ///
 /// Flujo de conexión (igual que la app oficial):
-/// 1. Conectar GATT, descubrir servicios, activar notificaciones en TX.
+/// 1. Conectar GATT, descubrir servicios, activar notificaciones en
+///    ambas características (92a4 y 92a5), esperar unos segundos,
+///    leer TX una vez y calentar con B4 (versión de firmware).
 /// 2. Enviar B7: el lightstick responde con el PIN que tiene guardado
 ///    en los bytes [10] y [11] de la trama.
 /// 3. Si el PIN no es (0, 0), confirmar directo con AD paso 2 usando
@@ -81,7 +83,8 @@ class NachimbongBle extends ChangeNotifier {
   BluetoothCharacteristic? _txChar;
 
   StreamSubscription<List<ScanResult>>? _scanSub;
-  StreamSubscription<List<int>>? _notifySub;
+  StreamSubscription<List<int>>? _rxNotifySub;
+  StreamSubscription<List<int>>? _txNotifySub;
   StreamSubscription<BluetoothConnectionState>? _connSub;
 
   List<ScanResult> _scanResults = [];
@@ -98,6 +101,7 @@ class NachimbongBle extends ChangeNotifier {
   List<ColorChoice> get verificationOptions =>
       List.unmodifiable(_verificationOptions);
 
+  Completer<List<int>>? _b4Completer;
   Completer<List<int>>? _b7Completer;
   Completer<List<int>>? _adCompleter;
   Completer<int>? _colorCompleter;
@@ -170,6 +174,7 @@ class NachimbongBle extends ChangeNotifier {
 
       await device.connect(timeout: const Duration(seconds: 15));
       _logLine('Conectado. Descubriendo servicios...');
+      await _logBondState(device);
       final services = await device.discoverServices();
       for (final s in services) {
         _logLine('Servicio ${s.uuid}');
@@ -200,12 +205,25 @@ class NachimbongBle extends ChangeNotifier {
         throw Exception('No se encontraron las características 92a4/92a5.');
       }
 
-      // Suscribirse ANTES de activar notificaciones para no perder tramas.
-      _notifySub?.cancel();
-      _notifySub = _txChar!.onValueReceived.listen(_onNotification);
-      await _txChar!.setNotifyValue(true);
-      _logLine('Notificaciones activadas en 92a5.');
+      // Notificaciones en AMBAS características, como hace la app
+      // oficial al escribir: no sabemos por cuál responde el stick.
+      await _enableNotifications(_rxChar!, isRx: true);
+      await _enableNotifications(_txChar!, isRx: false);
 
+      // La app oficial espera unos segundos tras activar
+      // notificaciones antes de mandar comandos.
+      _logLine('Esperando a que el lightstick esté listo...');
+      await Future.delayed(const Duration(milliseconds: 2500));
+
+      // Lectura inicial de TX: despierta el canal de respuestas.
+      try {
+        final value = await _txChar!.read();
+        _logLine('Lectura inicial 92a5: ${_hex(value)}');
+      } catch (e) {
+        _logLine('Lectura inicial 92a5 falló: $e');
+      }
+
+      await _warmupB4();
       await _doHandshake();
 
       _setState(NachimbongState.connected);
@@ -216,6 +234,73 @@ class NachimbongBle extends ChangeNotifier {
       _intentionalDisconnect = true;
       await _cleanupConnection();
       _setState(NachimbongState.error);
+    }
+  }
+
+  /// Registra el estado de vínculo (bond) sin crear ninguno: la app
+  /// oficial trabaja sin bonding y lo quita activamente.
+  Future<void> _logBondState(BluetoothDevice device) async {
+    try {
+      final bond =
+          await device.bondState.first.timeout(const Duration(seconds: 2));
+      _logLine('Estado de vínculo (bond): $bond');
+    } catch (e) {
+      _logLine('No se pudo leer el estado de vínculo: $e');
+    }
+  }
+
+  /// Se suscribe a una característica y activa sus notificaciones si
+  /// las soporta. Suscribirse ANTES de activar para no perder tramas.
+  Future<void> _enableNotifications(
+    BluetoothCharacteristic char, {
+    required bool isRx,
+  }) async {
+    final label = _shortUuid(char.uuid);
+    final sub = char.onValueReceived.listen(
+      (data) => _onNotification(data, label),
+    );
+    if (isRx) {
+      await _rxNotifySub?.cancel();
+      _rxNotifySub = sub;
+    } else {
+      await _txNotifySub?.cancel();
+      _txNotifySub = sub;
+    }
+
+    final props = char.properties;
+    if (!props.notify && !props.indicate) {
+      _logLine('La característica $label no soporta notificaciones.');
+      return;
+    }
+    try {
+      await char.setNotifyValue(true);
+      _logLine('Notificaciones activadas en $label.');
+    } catch (e) {
+      _logLine('No se pudieron activar notificaciones en $label: $e');
+    }
+  }
+
+  /// Calentamiento B4: la app oficial recibe la versión de firmware
+  /// antes de pedir el B7. Si no responde, se sigue igual con el B7.
+  Future<void> _warmupB4() async {
+    _b4Completer = Completer<List<int>>();
+    _logLine('→ B4: pedir versión de firmware');
+    try {
+      await _write([0xFF, 0xB4, 0x00, 0xFF]);
+    } catch (e) {
+      _logLine('No se pudo enviar el B4: $e');
+      _b4Completer = null;
+      return;
+    }
+    final frame = await _b4Completer!.future.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => <int>[],
+    );
+    _b4Completer = null;
+    if (frame.isEmpty) {
+      _logLine('Sin respuesta al B4; sigo con el B7.');
+    } else {
+      _logLine('Respuesta B4 recibida; sigo con el B7.');
     }
   }
 
@@ -286,14 +371,18 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('Handshake AD completo.');
   }
 
-  /// Envía B7 y espera la respuesta; reintenta una vez.
+  /// Envía B7 y espera la respuesta; hasta 3 intentos, con 3 s
+  /// de pausa entre cada uno.
   Future<List<int>> _requestB7() async {
-    for (var attempt = 1; attempt <= 2; attempt++) {
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) {
+        await Future.delayed(const Duration(seconds: 3));
+      }
       _b7Completer = Completer<List<int>>();
       _logLine('→ B7: pedir versión y PIN guardado (intento $attempt)');
       await _write([0xFF, 0xB7, 0x00, 0xFF]);
       final frame = await _b7Completer!.future.timeout(
-        const Duration(seconds: 8),
+        const Duration(seconds: 6),
         onTimeout: () => <int>[],
       );
       _b7Completer = null;
@@ -358,6 +447,8 @@ class NachimbongBle extends ChangeNotifier {
   /// Completa los futuros pendientes con valores centinela para que
   /// nadie se quede esperando tras una desconexión.
   void _failPending() {
+    final b4 = _b4Completer;
+    if (b4 != null && !b4.isCompleted) b4.complete(<int>[]);
     final b7 = _b7Completer;
     if (b7 != null && !b7.isCompleted) b7.complete(<int>[]);
     final ad = _adCompleter;
@@ -368,9 +459,11 @@ class NachimbongBle extends ChangeNotifier {
 
   Future<void> _cleanupConnection() async {
     _failPending();
-    await _notifySub?.cancel();
+    await _rxNotifySub?.cancel();
+    await _txNotifySub?.cancel();
     await _connSub?.cancel();
-    _notifySub = null;
+    _rxNotifySub = null;
+    _txNotifySub = null;
     _connSub = null;
     try {
       await _device?.disconnect();
@@ -384,8 +477,8 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Respuestas del stick ----------------
 
-  void _onNotification(List<int> data) {
-    _logLine('← RX: ${_hex(data)}');
+  void _onNotification(List<int> data, String source) {
+    _logLine('← RX [$source]: ${_hex(data)}');
     if (data.length < 2) return;
     final opcode = data[1];
 
@@ -408,6 +501,10 @@ class NachimbongBle extends ChangeNotifier {
       }
     } else if (opcode == 0xB4) {
       _logLine('Versión firmware: $data');
+      final completer = _b4Completer;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(data);
+      }
     }
   }
 
@@ -460,14 +557,23 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> _write(List<int> bytes) async {
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
-    if (props.write) {
-      await _rxChar!.write(bytes, withoutResponse: false);
-    } else if (props.writeWithoutResponse) {
+    // Preferir escritura sin respuesta, como la app oficial; algunos
+    // sticks ignoran comandos que esperan confirmación GATT.
+    if (props.writeWithoutResponse) {
       await _rxChar!.write(bytes, withoutResponse: true);
+      _logLine('→ TX (sin respuesta): ${_hex(bytes)}');
+    } else if (props.write) {
+      await _rxChar!.write(bytes, withoutResponse: false);
+      _logLine('→ TX (con respuesta): ${_hex(bytes)}');
     } else {
       throw StateError('La característica 92a4 no permite escribir.');
     }
-    _logLine('→ TX: ${_hex(bytes)}');
+  }
+
+  /// UUID corto para el registro: 000092a4-... -> 92a4.
+  String _shortUuid(Guid uuid) {
+    final text = uuid.toString();
+    return text.length >= 8 ? text.substring(4, 8) : text;
   }
 
   String _hex(List<int> bytes) =>
@@ -490,7 +596,8 @@ class NachimbongBle extends ChangeNotifier {
   @override
   void dispose() {
     _scanSub?.cancel();
-    _notifySub?.cancel();
+    _rxNotifySub?.cancel();
+    _txNotifySub?.cancel();
     _connSub?.cancel();
     super.dispose();
   }
