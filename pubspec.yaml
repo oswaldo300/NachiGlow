@@ -26,12 +26,15 @@ flutter:
   assets:
     - assets/images/
 
-# Icono de la app generado desde el sticker del Nachimbong.
-# En la PC con Flutter instalado, correr:
+# Icono lanzador generado desde el logo de NachiGlow.
+# Para regenerarlo: guardar el logo como assets/images/app_logo.png
+# y correr en la PC con Flutter instalado:
 #   dart run flutter_launcher_icons
+# Sin el archivo, la compilación normal no se afecta; solo el
+# generador de iconos lo necesita.
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: "assets/images/nachimbong_sticker.png"
+  image_path: "assets/images/app_logo.png"
   adaptive_icon_background: "#000000"
-  adaptive_icon_foreground: "assets/images/nachimbong_sticker.png"
+  adaptive_icon_foreground: "assets/images/app_logo.png"
