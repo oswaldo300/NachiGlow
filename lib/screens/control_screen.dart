@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -21,6 +23,7 @@ class _ControlScreenState extends State<ControlScreen> {
   bool _isOn = true;
   bool _showLog = false;
   String? _busyAction;
+  Timer? _colorDebounce;
 
   late final LightShowEngine _engine;
   double _speed = 1.0;
@@ -59,12 +62,21 @@ class _ControlScreenState extends State<ControlScreen> {
     _engine = LightShowEngine(ble);
     _engine.addListener(_onEngineChange);
     ble.addListener(_onBleChange);
-    // Pedir batería al entrar.
-    Future.microtask(() => ble.requestBattery().catchError((_) {}));
+    // Al entrar: prender el lightstick y aplicar el color actual,
+    // para que nunca quede oscuro tras el handshake.
+    Future.microtask(() async {
+      try {
+        await ble.powerOn();
+        await ble.setRgb(_color.red, _color.green, _color.blue);
+        if (mounted) setState(() => _isOn = true);
+      } catch (_) {}
+      ble.requestBattery().catchError((_) {});
+    });
   }
 
   @override
   void dispose() {
+    _colorDebounce?.cancel();
     _engine.removeListener(_onEngineChange);
     ble.removeListener(_onBleChange);
     _engine.dispose();
@@ -98,6 +110,7 @@ class _ControlScreenState extends State<ControlScreen> {
       _engine.fade = _fade;
       _engine.colors = List.of(_showColors);
       await _engine.start(mode, color: _color);
+      if (mounted) setState(() => _isOn = true);
     });
   }
 
@@ -201,7 +214,21 @@ class _ControlScreenState extends State<ControlScreen> {
             const SizedBox(height: 12),
             ColorPicker(
               pickerColor: _color,
-              onColorChanged: (c) => setState(() => _color = c),
+              onColorChanged: (c) {
+                setState(() {
+                  _color = c;
+                  _isOn = true;
+                });
+                // Enviar en vivo, con una pequeña espera para no
+                // saturar el Bluetooth mientras se arrastra.
+                _colorDebounce?.cancel();
+                _colorDebounce =
+                    Timer(const Duration(milliseconds: 120), () {
+                  ble
+                      .setRgb(c.red, c.green, c.blue)
+                      .catchError((_) {});
+                });
+              },
               enableAlpha: false,
               labelTypes: const [],
               paletteType: PaletteType.hueWheel,
@@ -234,7 +261,10 @@ class _ControlScreenState extends State<ControlScreen> {
                       ? null
                       : () => _run('color preset', () async {
                             await ble.setPreset(i);
-                            setState(() => _color = c);
+                            setState(() {
+                              _color = c;
+                              _isOn = true;
+                            });
                           }),
                   child: Container(
                     width: 36,
@@ -295,8 +325,10 @@ class _ControlScreenState extends State<ControlScreen> {
                   label: 'Party',
                   icon: Icons.celebration,
                   busy: _busyAction != null,
-                  onTap: () =>
-                      _run('modo', () => ble.setMode(NachimbongBle.modeParty)),
+                  onTap: () => _run('modo', () async {
+                    await ble.setMode(NachimbongBle.modeParty);
+                    setState(() => _isOn = true);
+                  }),
                 ),
                 _ModeChip(
                   label: 'Therapy',

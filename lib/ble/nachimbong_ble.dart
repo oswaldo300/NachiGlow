@@ -48,8 +48,7 @@ class ColorChoice {
 class NachimbongBle extends ChangeNotifier {
   // --- UUIDs del protocolo V1 ---
   static const String deviceName = 'Stray Kids Light Stick';
-  static final Guid serviceUuid =
-      Guid('87011111-ffcc-2222-0000-000000008888');
+  static final Guid serviceUuid = Guid('87011111-ffcc-2222-0000-000000008888');
   static final Guid rxUuid =
       Guid('000092a4-0000-1000-8000-00805f9b34fb'); // escribir (app -> stick)
   static final Guid txUuid =
@@ -108,6 +107,13 @@ class NachimbongBle extends ChangeNotifier {
 
   bool _intentionalDisconnect = false;
 
+  /// Temporizador de keep-alive: pide batería cada 25 s para que el
+  /// enlace no se duerma ni se caiga por inactividad.
+  Timer? _keepAliveTimer;
+
+  /// true mientras corre el ciclo de reconexión automática.
+  bool _reconnecting = false;
+
   // ---------------- Escaneo ----------------
 
   Future<void> startScan() async {
@@ -120,9 +126,8 @@ class NachimbongBle extends ChangeNotifier {
     _scanSub?.cancel();
     _scanSub = FlutterBluePlus.scanResults.listen((results) {
       // Quedarse solo con el lightstick por nombre exacto.
-      _scanResults = results
-          .where((r) => r.device.platformName == deviceName)
-          .toList();
+      _scanResults =
+          results.where((r) => r.device.platformName == deviceName).toList();
       notifyListeners();
     });
 
@@ -155,79 +160,10 @@ class NachimbongBle extends ChangeNotifier {
     await stopScan();
     _device = device;
     _intentionalDisconnect = false;
-    _setState(NachimbongState.connecting);
+    _reconnecting = false;
     _error = null;
-    _logLine('Conectando a ${device.platformName} (${device.remoteId})...');
-
     try {
-      _connSub?.cancel();
-      _connSub = device.connectionState.listen((s) {
-        if (s == BluetoothConnectionState.disconnected &&
-            !_intentionalDisconnect &&
-            _state != NachimbongState.disconnected &&
-            _state != NachimbongState.error) {
-          _logLine('El lightstick se desconectó.');
-          _failPending();
-          _setState(NachimbongState.disconnected);
-        }
-      });
-
-      await device.connect(timeout: const Duration(seconds: 15));
-      _logLine('Conectado. Descubriendo servicios...');
-      await _logBondState(device);
-      final services = await device.discoverServices();
-      for (final s in services) {
-        _logLine('Servicio ${s.uuid}');
-        for (final c in s.characteristics) {
-          final p = c.properties;
-          _logLine('  Caract. ${c.uuid} '
-              'read=${p.read} write=${p.write} '
-              'writeNoResp=${p.writeWithoutResponse} notify=${p.notify}');
-        }
-      }
-
-      BluetoothService? targetService;
-      for (final s in services) {
-        if (s.uuid == serviceUuid) targetService = s;
-      }
-      if (targetService == null) {
-        throw Exception(
-            'No se encontró el servicio del lightstick. ¿Es un V1 prendido?');
-      }
-
-      _rxChar = null;
-      _txChar = null;
-      for (final c in targetService.characteristics) {
-        if (c.uuid == rxUuid) _rxChar = c;
-        if (c.uuid == txUuid) _txChar = c;
-      }
-      if (_rxChar == null || _txChar == null) {
-        throw Exception('No se encontraron las características 92a4/92a5.');
-      }
-
-      // Notificaciones en AMBAS características, como hace la app
-      // oficial al escribir: no sabemos por cuál responde el stick.
-      await _enableNotifications(_rxChar!, isRx: true);
-      await _enableNotifications(_txChar!, isRx: false);
-
-      // La app oficial espera unos segundos tras activar
-      // notificaciones antes de mandar comandos.
-      _logLine('Esperando a que el lightstick esté listo...');
-      await Future.delayed(const Duration(milliseconds: 2500));
-
-      // Lectura inicial de TX: despierta el canal de respuestas.
-      try {
-        final value = await _txChar!.read();
-        _logLine('Lectura inicial 92a5: ${_hex(value)}');
-      } catch (e) {
-        _logLine('Lectura inicial 92a5 falló: $e');
-      }
-
-      await _warmupB4();
-      await _doHandshake();
-
-      _setState(NachimbongState.connected);
-      _logLine('¡Emparejado! Listo para controlar.');
+      await _connectAndHandshake(device);
     } catch (e) {
       _error = e.toString().replaceFirst('Exception: ', '');
       _logLine('Error: $_error');
@@ -235,6 +171,174 @@ class NachimbongBle extends ChangeNotifier {
       await _cleanupConnection();
       _setState(NachimbongState.error);
     }
+  }
+
+  /// Conexión GATT completa + handshake + encendido. Se usa tanto en
+  /// la conexión inicial como en cada intento de reconexión.
+  Future<void> _connectAndHandshake(BluetoothDevice device) async {
+    _setState(NachimbongState.connecting);
+    _logLine('Conectando a ${device.platformName} (${device.remoteId})...');
+
+    _connSub?.cancel();
+    _connSub = device.connectionState.listen((s) {
+      if (s != BluetoothConnectionState.disconnected) return;
+      if (_intentionalDisconnect || _reconnecting) return;
+      if (_state == NachimbongState.connected) {
+        // Caída inesperada ya conectado: reconectar solo.
+        _logLine('Se perdió la conexión con el lightstick.');
+        _failPending();
+        _scheduleReconnect();
+      } else if (_state != NachimbongState.disconnected &&
+          _state != NachimbongState.error) {
+        _logLine('El lightstick se desconectó.');
+        _failPending();
+        _setState(NachimbongState.disconnected);
+      }
+    });
+
+    await device.connect(timeout: const Duration(seconds: 15));
+    _logLine('Conectado. Descubriendo servicios...');
+
+    // Prioridad alta: intervalos de conexión cortos, enlace estable.
+    try {
+      await device.requestConnectionPriority(
+        connectionPriorityRequest: ConnectionPriority.high,
+      );
+      _logLine('Prioridad de conexión alta solicitada.');
+    } catch (e) {
+      _logLine('No se pudo pedir prioridad alta: $e');
+    }
+
+    await _logBondState(device);
+    final services = await device.discoverServices();
+    for (final s in services) {
+      _logLine('Servicio ${s.uuid}');
+      for (final c in s.characteristics) {
+        final p = c.properties;
+        _logLine('  Caract. ${c.uuid} '
+            'read=${p.read} write=${p.write} '
+            'writeNoResp=${p.writeWithoutResponse} notify=${p.notify}');
+      }
+    }
+
+    BluetoothService? targetService;
+    for (final s in services) {
+      if (s.uuid == serviceUuid) targetService = s;
+    }
+    if (targetService == null) {
+      throw Exception(
+          'No se encontró el servicio del lightstick. ¿Es un V1 prendido?');
+    }
+
+    _rxChar = null;
+    _txChar = null;
+    for (final c in targetService.characteristics) {
+      if (c.uuid == rxUuid) _rxChar = c;
+      if (c.uuid == txUuid) _txChar = c;
+    }
+    if (_rxChar == null || _txChar == null) {
+      throw Exception('No se encontraron las características 92a4/92a5.');
+    }
+
+    // Notificaciones en AMBAS características, como hace la app
+    // oficial al escribir: no sabemos por cuál responde el stick.
+    await _enableNotifications(_rxChar!, isRx: true);
+    await _enableNotifications(_txChar!, isRx: false);
+
+    // La app oficial espera unos segundos tras activar
+    // notificaciones antes de mandar comandos.
+    _logLine('Esperando a que el lightstick esté listo...');
+    await Future.delayed(const Duration(milliseconds: 2500));
+
+    // Lectura inicial de TX: despierta el canal de respuestas.
+    try {
+      final value = await _txChar!.read();
+      _logLine('Lectura inicial 92a5: ${_hex(value)}');
+    } catch (e) {
+      _logLine('Lectura inicial 92a5 falló: $e');
+    }
+
+    await _warmupB4();
+    await _doHandshake();
+
+    // La verificación de color apaga el LED (A2) antes del registro
+    // AD y nadie lo volvía a prender: el stick quedaba oscuro y el
+    // RGB directo no lo volvía a prender. Prenderlo aquí, siempre.
+    _logLine('Handshake listo. Prendiendo el lightstick...');
+    await powerOn();
+    try {
+      await requestBattery();
+    } catch (e) {
+      _logLine('No se pudo pedir la batería: $e');
+    }
+
+    _setState(NachimbongState.connected);
+    _logLine('¡Emparejado! Listo para controlar.');
+    _startKeepAlive();
+  }
+
+  /// Keep-alive: cada 25 s pide la batería. Mantiene vivo el enlace
+  /// y de paso actualiza el nivel en pantalla.
+  void _startKeepAlive() {
+    _keepAliveTimer?.cancel();
+    _keepAliveTimer = Timer.periodic(const Duration(seconds: 25), (_) async {
+      if (_state != NachimbongState.connected) return;
+      try {
+        await requestBattery();
+      } catch (e) {
+        _logLine('Keep-alive falló: $e');
+      }
+    });
+  }
+
+  /// Reconexión automática tras una caída inesperada: 2 intentos con
+  /// espera de 2 s y 4 s, repitiendo el handshake completo (con el
+  /// PIN ya guardado va directo por B7 + AD). La desconexión manual
+  /// nunca llega aquí.
+  Future<void> _scheduleReconnect() async {
+    final device = _device;
+    if (device == null || _reconnecting) return;
+    _reconnecting = true;
+    _stopKeepAlive();
+    const waits = [Duration(seconds: 2), Duration(seconds: 4)];
+    for (var attempt = 1; attempt <= waits.length; attempt++) {
+      if (_intentionalDisconnect) break;
+      _logLine('Reintentando conexión en ${waits[attempt - 1].inSeconds} s '
+          '(intento $attempt de ${waits.length})...');
+      _setState(NachimbongState.connecting);
+      await Future.delayed(waits[attempt - 1]);
+      if (_intentionalDisconnect) break;
+      try {
+        // Limpiar suscripciones viejas sin perder el dispositivo ni
+        // el registro.
+        await _rxNotifySub?.cancel();
+        await _txNotifySub?.cancel();
+        _rxNotifySub = null;
+        _txNotifySub = null;
+        _rxChar = null;
+        _txChar = null;
+        await _connectAndHandshake(device);
+        _reconnecting = false;
+        _logLine('Reconexión exitosa.');
+        return;
+      } catch (e) {
+        _logLine('Intento $attempt de reconexión falló: '
+            '${e.toString().replaceFirst('Exception: ', '')}');
+      }
+    }
+    _reconnecting = false;
+    if (!_intentionalDisconnect) {
+      _error = 'Se perdió la conexión y no se pudo reconectar. '
+          'Prende el lightstick, acércalo y búscalo de nuevo.';
+      _logLine('Error: $_error');
+      await _cleanupConnection();
+      _setState(NachimbongState.error);
+    }
+  }
+
+  void _stopKeepAlive() {
+    _keepAliveTimer?.cancel();
+    _keepAliveTimer = null;
   }
 
   /// Registra el estado de vínculo (bond) sin crear ninguno: la app
@@ -439,9 +543,20 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
+    // Manual: nunca dispara la reconexión automática.
     _intentionalDisconnect = true;
+    _reconnecting = false;
+    _stopKeepAlive();
     await _cleanupConnection();
     _setState(NachimbongState.disconnected);
+  }
+
+  /// Borra el registro solo cuando el usuario lo pide con el botón.
+  /// El registro NO se limpia solo al escanear, desconectar ni
+  /// reconectar; solo lo limita el tope de 200 líneas.
+  void clearLog() {
+    _log.clear();
+    notifyListeners();
   }
 
   /// Completa los futuros pendientes con valores centinela para que
@@ -458,6 +573,7 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   Future<void> _cleanupConnection() async {
+    _stopKeepAlive();
     _failPending();
     await _rxNotifySub?.cancel();
     await _txNotifySub?.cancel();
@@ -512,12 +628,14 @@ class NachimbongBle extends ChangeNotifier {
 
   /// Enciende el LED (color 0) y pone brillo al máximo, como la app oficial.
   Future<void> powerOn() async {
+    _logLine('→ Encender LED + brillo máximo');
     await _write([0xFF, 0xA5, 0x02, 0x00, 0x01, 0xFF]);
     await _write([0xFF, 0xA3, 0x01, 0x0A, 0xFF]);
   }
 
   /// Apaga el LED.
   Future<void> powerOff() async {
+    _logLine('→ Apagar LED');
     await _write([0xFF, 0xA2, 0xFF]);
   }
 
@@ -576,8 +694,10 @@ class NachimbongBle extends ChangeNotifier {
     return text.length >= 8 ? text.substring(4, 8) : text;
   }
 
-  String _hex(List<int> bytes) =>
-      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ').toUpperCase();
+  String _hex(List<int> bytes) => bytes
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join(' ')
+      .toUpperCase();
 
   void _logLine(String line) {
     final now = DateTime.now();
@@ -595,6 +715,7 @@ class NachimbongBle extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopKeepAlive();
     _scanSub?.cancel();
     _rxNotifySub?.cancel();
     _txNotifySub?.cancel();
