@@ -96,7 +96,9 @@ class LightShowEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Para el show actual (timer y/o micrófono).
+  /// Para el show actual (timer y/o micrófono). Cancela el timer
+  /// por completo: ningún tick queda vivo tras parar, cambiar de
+  /// modo o salir de la pantalla.
   Future<void> stop() async {
     _timer?.cancel();
     _timer = null;
@@ -108,6 +110,11 @@ class LightShowEngine extends ChangeNotifier {
   }
 
   void _onTick() {
+    if (activeMode == null || activeMode == LightMode.fixed) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
     if (ble.state != NachimbongState.connected) {
       stop();
       return;
@@ -274,8 +281,7 @@ class MusicReactive extends ChangeNotifier {
     if (!hasPermission) {
       throw Exception('Permiso de micrófono denegado.');
     }
-    final path =
-        '${Directory.systemTemp.path}/nachimbong_music.wav';
+    final path = '${Directory.systemTemp.path}/nachimbong_music.wav';
     await _recorder.start(
       const RecordConfig(encoder: AudioEncoder.wav),
       path: path,
@@ -311,8 +317,8 @@ class MusicReactive extends ChangeNotifier {
 
     // Golpe: la amplitud sube de golpe sobre el promedio.
     final now = DateTime.now();
-    final isBeat = current > _ema + 7 &&
-        now.difference(_lastBeat).inMilliseconds > 180;
+    final isBeat =
+        current > _ema + 7 && now.difference(_lastBeat).inMilliseconds > 180;
     if (isBeat) {
       _lastBeat = now;
       _hue = (_hue + _beatHueStep) % 360;

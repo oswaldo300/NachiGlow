@@ -137,6 +137,19 @@ class NachimbongBle extends ChangeNotifier {
   /// Último color RGB aplicado, para reaplicarlo tras encender.
   List<int> _lastRgb = const [0xE0, 0x11, 0x3A];
 
+  /// Último preset y RGB conocidos; viven en el servicio para que
+  /// sobrevivan entre pantallas y reconexiones.
+  int get lastPreset => _lastPreset;
+  List<int> get lastRgb => List.unmodifiable(_lastRgb);
+
+  /// Coalescencia de RGB: la rueda y los shows pueden pedir decenas
+  /// de colores por segundo; solo sale el más reciente, máximo
+  /// ~10 tramas A9 por segundo, para no inundar el enlace.
+  List<int>? _pendingRgb;
+  Completer<void>? _pendingRgbCompleter;
+  Timer? _rgbFlushTimer;
+  DateTime _lastRgbSentAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   // ---------------- Escaneo ----------------
 
   Future<void> startScan() async {
@@ -300,9 +313,12 @@ class NachimbongBle extends ChangeNotifier {
     // La verificación de color apaga el LED (A2) antes del registro
     // AD y nadie lo volvía a prender: el stick quedaba oscuro y el
     // RGB directo no lo volvía a prender. Prenderlo aquí, siempre.
+    // Darle un respiro al stick tras el AD antes del primer comando
+    // de control: mandar todo pegado hacía que ignorara el encendido
+    // y quedara apagado tras el destello azul de conexión.
     _logLine('Handshake listo. Prendiendo el lightstick...');
+    await Future.delayed(const Duration(seconds: 1));
     await powerOn();
-    await setRgb(_lastRgb[0], _lastRgb[1], _lastRgb[2]);
     try {
       await requestBattery();
     } catch (e) {
@@ -481,6 +497,11 @@ class NachimbongBle extends ChangeNotifier {
     // Sin PIN: verificación de color, como la app oficial.
     final target = colorChoices[Random().nextInt(colorChoices.length)];
     _lastPreset = target.preset;
+    _lastRgb = [
+      (target.argb >> 16) & 0xFF,
+      (target.argb >> 8) & 0xFF,
+      target.argb & 0xFF,
+    ];
     _verificationOptions = List.of(colorChoices);
     _colorCompleter = Completer<int>();
     _setState(NachimbongState.verifyingColor);
@@ -658,6 +679,7 @@ class NachimbongBle extends ChangeNotifier {
 
   Future<void> _cleanupConnection() async {
     _stopKeepAlive();
+    _cancelPendingRgb();
     _bufferedAdFrame = null;
     _failPending();
     await _rxNotifySub?.cancel();
@@ -715,33 +737,93 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Comandos de control ----------------
 
-  /// Enciende el LED reaplicando el último preset (o el indicado) y
-  /// pone brillo al máximo. El preset 0 de la app oficial es blanco
-  /// total, por eso aquí se usa el último color en vez del 0.
+  /// Enciende el LED reaplicando el último preset (o el indicado),
+  /// brillo al máximo y el último RGB, con pausas entre comandos.
+  /// El preset 0 de la app oficial es blanco total, por eso aquí se
+  /// usa el último color en vez del 0: encender nunca debe dejar el
+  /// stick en blanco salvo que el usuario haya elegido blanco.
   Future<void> powerOn({int? preset}) async {
     final p = preset ?? _lastPreset;
     _lastPreset = p;
-    _logLine('→ Encender LED (preset $p) + brillo máximo');
+    _cancelPendingRgb();
+    _logLine('→ Encender LED (preset $p) + brillo máximo + último RGB');
     await _write([0xFF, 0xA5, 0x02, p & 0xFF, 0x01, 0xFF]);
+    await Future.delayed(const Duration(milliseconds: 300));
     await _write([0xFF, 0xA3, 0x01, 0x0A, 0xFF]);
+    await Future.delayed(const Duration(milliseconds: 300));
+    await _write(
+        [0xFF, 0xA9, 0x03, _lastRgb[0], _lastRgb[1], _lastRgb[2], 0xFF]);
+    _lastRgbSentAt = DateTime.now();
   }
 
   /// Apaga el LED.
   Future<void> powerOff() async {
+    _cancelPendingRgb();
     _logLine('→ Apagar LED');
     await _write([0xFF, 0xA2, 0xFF]);
   }
 
   /// Color RGB directo (0-255 por canal). El más útil.
-  Future<void> setRgb(int r, int g, int b) async {
+  ///
+  /// Coalescido: si llegan muchos colores seguidos (rueda, shows),
+  /// solo se manda el más reciente y máximo ~10 por segundo. El
+  /// futuro devuelto se completa cuando ese color (o uno posterior
+  /// que lo reemplaza) ya salió.
+  Future<void> setRgb(int r, int g, int b) {
     _lastRgb = [r & 0xFF, g & 0xFF, b & 0xFF];
-    _logLine('→ Color RGB ($r, $g, $b)');
-    await _write([0xFF, 0xA9, 0x03, r & 0xFF, g & 0xFF, b & 0xFF, 0xFF]);
+    _pendingRgb = List.of(_lastRgb);
+    final completer = _pendingRgbCompleter ??= Completer<void>();
+    _scheduleRgbFlush();
+    return completer.future;
   }
 
-  /// Color preset del slider (índice 0-27).
-  Future<void> setPreset(int index) async {
+  void _scheduleRgbFlush() {
+    if (_rgbFlushTimer != null) return;
+    final sinceLast = DateTime.now().difference(_lastRgbSentAt);
+    const minGap = Duration(milliseconds: 100);
+    final wait = sinceLast >= minGap ? Duration.zero : minGap - sinceLast;
+    _rgbFlushTimer = Timer(wait, () async {
+      _rgbFlushTimer = null;
+      final rgb = _pendingRgb;
+      final completer = _pendingRgbCompleter;
+      _pendingRgb = null;
+      _pendingRgbCompleter = null;
+      if (rgb == null) {
+        completer?.complete();
+        return;
+      }
+      _lastRgbSentAt = DateTime.now();
+      try {
+        _logLine('→ Color RGB (${rgb[0]}, ${rgb[1]}, ${rgb[2]})');
+        await _write([0xFF, 0xA9, 0x03, rgb[0], rgb[1], rgb[2], 0xFF]);
+        completer?.complete();
+      } catch (e) {
+        completer?.completeError(e);
+      }
+      // Si mientras salía llegó otro color, programar su salida.
+      if (_pendingRgb != null) _scheduleRgbFlush();
+    });
+  }
+
+  /// Descarta el RGB pendiente: un comando más nuevo (encender,
+  /// apagar, preset, modo) manda sobre el color en espera.
+  void _cancelPendingRgb() {
+    _rgbFlushTimer?.cancel();
+    _rgbFlushTimer = null;
+    _pendingRgb = null;
+    final completer = _pendingRgbCompleter;
+    _pendingRgbCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+  }
+
+  /// Color preset del slider (índice 0-27). [rgb] es el color
+  /// aproximado en pantalla, para reaplicarlo al encender.
+  Future<void> setPreset(int index, {List<int>? rgb}) async {
+    _cancelPendingRgb();
     _lastPreset = index;
+    if (rgb != null && rgb.length == 3) {
+      _lastRgb = [rgb[0] & 0xFF, rgb[1] & 0xFF, rgb[2] & 0xFF];
+    }
     _logLine('→ Color preset $index');
     await _write([0xFF, 0xA5, 0x02, index & 0xFF, 0x01, 0xFF]);
   }
@@ -755,6 +837,7 @@ class NachimbongBle extends ChangeNotifier {
 
   /// Modo de efecto: 1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow.
   Future<void> setMode(int mode) async {
+    _cancelPendingRgb();
     _logLine('→ Modo de efecto $mode');
     await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
   }
@@ -829,6 +912,7 @@ class NachimbongBle extends ChangeNotifier {
   @override
   void dispose() {
     _stopKeepAlive();
+    _cancelPendingRgb();
     _scanSub?.cancel();
     _rxNotifySub?.cancel();
     _txNotifySub?.cancel();

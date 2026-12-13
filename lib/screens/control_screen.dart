@@ -27,7 +27,10 @@ class ControlScreen extends StatefulWidget {
 }
 
 class _ControlScreenState extends State<ControlScreen> {
-  Color _color = _red;
+  // Color inicial: el último que aplicó el servicio, para que la
+  // pantalla y el stick coincidan al entrar o reconectar.
+  late Color _color =
+      Color.fromARGB(255, ble.lastRgb[0], ble.lastRgb[1], ble.lastRgb[2]);
   double _brightness = 10;
   bool _isOn = true;
   bool _showLog = false;
@@ -73,14 +76,11 @@ class _ControlScreenState extends State<ControlScreen> {
     _engine = LightShowEngine(ble);
     _engine.addListener(_onEngineChange);
     ble.addListener(_onBleChange);
-    // Al entrar: prender el lightstick y aplicar el color actual,
-    // para que nunca quede oscuro tras el handshake.
-    Future.microtask(() async {
-      try {
-        await ble.powerOn();
-        await ble.setRgb(_color.red, _color.green, _color.blue);
-        if (mounted) setState(() => _isOn = true);
-      } catch (_) {}
+    // El motor de shows NO arranca solo: el modo por defecto es
+    // color fijo y el timer solo corre si el usuario elige un show.
+    // El encendido tras el handshake ya lo hizo el servicio BLE;
+    // aquí solo se refresca la batería para no duplicar comandos.
+    Future.microtask(() {
       ble.requestBattery().catchError((_) {});
     });
   }
@@ -109,8 +109,9 @@ class _ControlScreenState extends State<ControlScreen> {
         await ble.powerOff();
         setState(() => _isOn = false);
       } else {
+        // powerOn reaplica último preset + brillo + último RGB:
+        // nunca blanco total salvo que ese sea el color elegido.
         await ble.powerOn();
-        await ble.setRgb(_color.red, _color.green, _color.blue);
         setState(() => _isOn = true);
       }
     });
@@ -233,7 +234,8 @@ class _ControlScreenState extends State<ControlScreen> {
                           ? null
                           : () => _run('color preset', () async {
                                 await _engine.stop();
-                                await ble.setPreset(i);
+                                await ble.setPreset(i,
+                                    rgb: [c.red, c.green, c.blue]);
                                 setState(() {
                                   _color = c;
                                   _isOn = true;
