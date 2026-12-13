@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -59,7 +61,8 @@ class NachimbongApp extends StatelessWidget {
   }
 }
 
-/// Pantalla de carga: el sticker del Nachimbong girando sobre negro.
+/// Pantalla de carga: el sticker del Nachimbong meciéndose en
+/// diagonal sobre negro, como cuando lo mueves en un concierto.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -69,16 +72,18 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _spin;
+  late final AnimationController _wave;
+  late final Animation<double> _swing;
 
   @override
   void initState() {
     super.initState();
-    // Una vuelta cada 2 segundos.
-    _spin = AnimationController(
+    // Media vuelta diagonal de ida y vuelta, ~900 ms por balanceo.
+    _wave = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
-    )..repeat();
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+    _swing = CurvedAnimation(parent: _wave, curve: Curves.easeInOutSine);
     Future.delayed(const Duration(milliseconds: 2200), () {
       if (mounted) {
         Navigator.of(context).pushReplacement(
@@ -90,7 +95,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
-    _spin.dispose();
+    _wave.dispose();
     super.dispose();
   }
 
@@ -102,8 +107,24 @@ class _SplashScreenState extends State<SplashScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            RotationTransition(
-              turns: _spin,
+            AnimatedBuilder(
+              animation: _swing,
+              builder: (context, child) {
+                final t = _swing.value;
+                // Inclinación base diagonal, balanceo entre -0.55 y
+                // -0.05 rad, con un arco suave hacia arriba y un
+                // ligero cambio de escala a mitad del movimiento.
+                final angle = -0.55 + 0.50 * t;
+                final arc = math.sin(math.pi * t);
+                return Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..translate(0.0, -18 * arc)
+                    ..rotateZ(angle)
+                    ..scale(1 + 0.04 * arc, 1 + 0.04 * arc),
+                  child: child,
+                );
+              },
               child: Container(
                 width: 180,
                 height: 180,
