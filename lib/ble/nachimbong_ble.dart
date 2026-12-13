@@ -419,10 +419,12 @@ class NachimbongBle extends ChangeNotifier {
     });
   }
 
-  /// Reconexión automática tras una caída inesperada: 2 intentos con
-  /// espera de 2 s y 4 s, repitiendo el handshake completo (con el
-  /// PIN ya guardado va directo por B7 + AD). La desconexión manual
-  /// nunca llega aquí.
+  /// Reconexión automática tras una caída inesperada: 2 intentos
+  /// suaves. En vivo, tras caerse el stick dejaba de anunciarse y
+  /// conectar directo fallaba con android-code 133; por eso cada
+  /// intento espera (3 s, luego 6 s) y escanea 4 s buscando el MAC
+  /// antes de conectar, para darle tiempo de volver a anunciarse.
+  /// La desconexión manual nunca llega aquí.
   Future<void> _scheduleReconnect() async {
     // La reconexión comparte la guardia de vuelo único con la
     // conexión manual: nunca corren dos flujos a la vez.
@@ -440,7 +442,7 @@ class NachimbongBle extends ChangeNotifier {
     if (device == null) return;
     _reconnecting = true;
     _stopKeepAlive();
-    const waits = [Duration(seconds: 2), Duration(seconds: 4)];
+    const waits = [Duration(seconds: 3), Duration(seconds: 6)];
     for (var attempt = 1; attempt <= waits.length; attempt++) {
       if (_intentionalDisconnect) break;
       _logLine('Reintentando conexión en ${waits[attempt - 1].inSeconds} s '
@@ -448,6 +450,17 @@ class NachimbongBle extends ChangeNotifier {
       _setState(NachimbongState.connecting);
       await Future.delayed(waits[attempt - 1]);
       if (_intentionalDisconnect) break;
+
+      // Escaneo breve: si el stick no se anuncia, conectar directo
+      // solo quema el intento con error 133.
+      final seen = await _scanForMac(device.remoteId.str);
+      if (_intentionalDisconnect) break;
+      if (!seen) {
+        _logLine('El lightstick no se anunció en el escaneo '
+            '(intento $attempt).');
+        continue;
+      }
+      _logLine('Lightstick visible de nuevo; reconectando...');
       try {
         // Limpiar suscripciones viejas sin perder el dispositivo ni
         // el registro.
@@ -469,11 +482,47 @@ class NachimbongBle extends ChangeNotifier {
     _reconnecting = false;
     if (!_intentionalDisconnect) {
       _error = 'Se perdió la conexión y no se pudo reconectar. '
-          'Prende el lightstick, acércalo y búscalo de nuevo.';
+          'Revisa que el interruptor físico del lightstick esté '
+          'prendido y que las baterías tengan carga, acércalo y '
+          'búscalo de nuevo.';
       _logLine('Error: $_error');
       await _cleanupConnection();
       _setState(NachimbongState.error);
     }
+  }
+
+  /// Escanea 4 s buscando un MAC concreto. true si se anunció.
+  /// Si el escaneo mismo falla, devuelve true para intentar la
+  /// conexión igual en vez de bloquear la reconexión.
+  Future<bool> _scanForMac(String mac) async {
+    _logLine('Buscando el lightstick antes de reconectar...');
+    var seen = false;
+    StreamSubscription<List<ScanResult>>? sub;
+    try {
+      sub = FlutterBluePlus.scanResults.listen((results) {
+        for (final r in results) {
+          if (r.device.remoteId.str.toUpperCase() == mac.toUpperCase()) {
+            seen = true;
+          }
+        }
+      });
+      await FlutterBluePlus.startScan(
+        timeout: const Duration(seconds: 4),
+        withNames: [deviceName],
+      );
+      // startScan con timeout regresa al arrancar; esperar la
+      // ventana completa de escaneo.
+      await Future.delayed(const Duration(seconds: 4));
+    } catch (e) {
+      _logLine('Escaneo previo a reconexión falló: $e');
+      return true;
+    } finally {
+      await sub?.cancel();
+      try {
+        await FlutterBluePlus.stopScan();
+      } catch (_) {}
+    }
+    return seen;
   }
 
   void _stopKeepAlive() {
