@@ -77,12 +77,52 @@ class NachimbongBle extends ChangeNotifier {
   static const int modeTwoColor = 5;
   static const int modeRainbow = 6;
 
-  /// Colores de la verificación (preset A5 + color en pantalla).
-  static const List<ColorChoice> colorChoices = [
-    ColorChoice(1, 0xFFFF0000, 'Rojo'),
-    ColorChoice(3, 0xFFFFFF00, 'Amarillo'),
+  /// Tabla real de presets 0-27 del comando A5.
+  ///
+  /// Extraída de la app oficial: el slider de color de MainActivity
+  /// (SeekBar max=27) se pinta con el drawable bar_color.png, una
+  /// barra de 28 segmentos; cada argb es el píxel central de su
+  /// segmento. Verificado en vivo: 10 prende verde y 20 azul.
+  /// Antes la UI adivinaba los colores por tono HSV y salían
+  /// corridos (el "rojo" de pantalla prendía azul).
+  static const List<ColorChoice> presets = [
+    ColorChoice(0, 0xFFFFFFFF, 'Blanco'),
+    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
+    ColorChoice(2, 0xFFFF5B00, 'Naranja'),
+    ColorChoice(3, 0xFFFF8B00, 'Ámbar'),
+    ColorChoice(4, 0xFFFFC800, 'Amarillo dorado'),
+    ColorChoice(5, 0xFFFFF800, 'Amarillo'),
+    ColorChoice(6, 0xFFE0FF00, 'Lima'),
+    ColorChoice(7, 0xFFA8FF00, 'Verde lima'),
+    ColorChoice(8, 0xFF7DFF00, 'Verde claro'),
+    ColorChoice(9, 0xFF3FFF00, 'Verde neón'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
-    ColorChoice(20, 0xFF0000FF, 'Azul'),
+    ColorChoice(11, 0xFF00FF30, 'Verde esmeralda'),
+    ColorChoice(12, 0xFF00FF73, 'Verde menta'),
+    ColorChoice(13, 0xFF00FFA3, 'Turquesa verdoso'),
+    ColorChoice(14, 0xFF00FFE0, 'Turquesa'),
+    ColorChoice(15, 0xFF00FFFF, 'Cian'),
+    ColorChoice(16, 0xFF00C9FF, 'Celeste'),
+    ColorChoice(17, 0xFF0092FF, 'Azul cielo'),
+    ColorChoice(18, 0xFF0062FF, 'Azul'),
+    ColorChoice(19, 0xFF004FFF, 'Azul intenso'),
+    ColorChoice(20, 0xFF0000FF, 'Azul puro'),
+    ColorChoice(21, 0xFF4400FF, 'Violeta'),
+    ColorChoice(22, 0xFF6F00FF, 'Morado'),
+    ColorChoice(23, 0xFFA700FF, 'Púrpura'),
+    ColorChoice(24, 0xFFE600FF, 'Magenta'),
+    ColorChoice(25, 0xFFFF00F3, 'Fucsia'),
+    ColorChoice(26, 0xFFFF00B7, 'Rosa mexicano'),
+    ColorChoice(27, 0xFFFF0086, 'Rosa'),
+  ];
+
+  /// Colores de la verificación: subconjunto de [presets] con el
+  /// color real de cada índice (el 3 es ámbar, no amarillo).
+  static const List<ColorChoice> colorChoices = [
+    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
+    ColorChoice(3, 0xFFFF8B00, 'Ámbar'),
+    ColorChoice(10, 0xFF00FF00, 'Verde'),
+    ColorChoice(20, 0xFF0000FF, 'Azul puro'),
   ];
 
   NachimbongState _state = NachimbongState.disconnected;

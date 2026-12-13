@@ -224,9 +224,11 @@ class _ControlScreenState extends State<ControlScreen> {
                 child: Wrap(
                   spacing: 12,
                   runSpacing: 12,
-                  children: List.generate(28, (i) {
-                    final hue = (i * 360 / 28) % 360;
-                    final c = HSVColor.fromAHSV(1, hue, 0.9, 0.95).toColor();
+                  children: List.generate(NachimbongBle.presets.length, (i) {
+                    // Color real del preset según la tabla oficial:
+                    // la muestra en pantalla es el color que prende.
+                    final preset = NachimbongBle.presets[i];
+                    final c = Color(preset.argb);
                     return _GlossyDot(
                       color: c,
                       selected: _selectedPreset == i,
