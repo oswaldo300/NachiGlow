@@ -118,8 +118,7 @@ class _ControlScreenState extends State<ControlScreen> {
                 color: Color(0xFFE53935),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.lightbulb,
-                  color: Colors.white, size: 18),
+              child: const Icon(Icons.lightbulb, color: Colors.white, size: 18),
             ),
             const SizedBox(width: 8),
             const Text('NachiGlow'),
@@ -213,8 +212,7 @@ class _ControlScreenState extends State<ControlScreen> {
               onPressed: _busyAction != null
                   ? null
                   : () => _run('color', () async {
-                        await ble.setRgb(
-                            _color.red, _color.green, _color.blue);
+                        await ble.setRgb(_color.red, _color.green, _color.blue);
                       }),
               child: const Text('Aplicar color'),
             ),
@@ -297,8 +295,8 @@ class _ControlScreenState extends State<ControlScreen> {
                   label: 'Party',
                   icon: Icons.celebration,
                   busy: _busyAction != null,
-                  onTap: () => _run(
-                      'modo', () => ble.setMode(NachimbongBle.modeParty)),
+                  onTap: () =>
+                      _run('modo', () => ble.setMode(NachimbongBle.modeParty)),
                 ),
                 _ModeChip(
                   label: 'Therapy',
@@ -311,8 +309,8 @@ class _ControlScreenState extends State<ControlScreen> {
                   label: 'Candle',
                   icon: Icons.local_fire_department,
                   busy: _busyAction != null,
-                  onTap: () => _run(
-                      'modo', () => ble.setMode(NachimbongBle.modeCandle)),
+                  onTap: () =>
+                      _run('modo', () => ble.setMode(NachimbongBle.modeCandle)),
                 ),
                 _ModeChip(
                   label: 'Two Color',
@@ -446,8 +444,7 @@ class _ControlScreenState extends State<ControlScreen> {
                       _engine.fade = v;
                     },
                   ),
-                  const Text('Salto',
-                      style: TextStyle(color: Colors.white60)),
+                  const Text('Salto', style: TextStyle(color: Colors.white60)),
                 ],
               ),
             ],
@@ -496,7 +493,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             width: 10,
                             height: 10,
                             decoration: const BoxDecoration(
-                              color: Colors.red,
+                              color: Color(0xFFE53935),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -523,8 +520,7 @@ class _ControlScreenState extends State<ControlScreen> {
                         'El micrófono capta la música del altavoz y el '
                         'sonido del concierto. Cada golpe cambia de color '
                         'y el brillo sigue el volumen.',
-                        style:
-                            TextStyle(color: Colors.white60, fontSize: 12),
+                        style: TextStyle(color: Colors.white60, fontSize: 12),
                       ),
                     ],
                   ),

@@ -20,10 +20,17 @@ class NachimbongApp extends StatelessWidget {
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: Colors.black,
+        // Toda la interfaz en la familia del rojo del Nachimbong,
+        // sin tonos naranjas derivados del esquema automático.
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFFE53935),
-          secondary: Color(0xFFE53935),
+          onPrimary: Colors.white,
+          secondary: Color(0xFFB71C1C),
+          onSecondary: Colors.white,
+          tertiary: Color(0xFFFF5252),
+          onTertiary: Colors.black,
           surface: Color(0xFF121212),
+          onSurface: Colors.white,
         ),
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.black,

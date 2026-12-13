@@ -64,6 +64,29 @@ class _ScanScreenState extends State<ScanScreen> {
     );
   }
 
+  /// Envuelve cada tarjeta de la pasarela con un efecto suave de
+  /// escala y opacidad según qué tan lejos esté del centro.
+  Widget _carouselCard(int index, Widget child) {
+    return AnimatedBuilder(
+      animation: _pageController,
+      builder: (context, child) {
+        var page = _page.toDouble();
+        if (_pageController.hasClients && _pageController.page != null) {
+          page = _pageController.page!;
+        }
+        final delta = (page - index).abs().clamp(0.0, 1.0);
+        return Opacity(
+          opacity: 1 - 0.35 * delta,
+          child: Transform.scale(
+            scale: 1 - 0.06 * delta,
+            child: child,
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isScanning = ble.state == NachimbongState.scanning;
@@ -91,25 +114,32 @@ class _ScanScreenState extends State<ScanScreen> {
                 height: carouselHeight,
                 child: PageView(
                   controller: _pageController,
+                  physics: const BouncingScrollPhysics(),
                   onPageChanged: (i) => setState(() => _page = i),
                   children: [
-                    _LightstickCard(
-                      versionLabel: 'V1',
-                      imageUrl: _v1ImageUrl,
-                      footer: isScanning
-                          ? 'Buscando tu lightstick...'
-                          : 'Toca para buscar tu lightstick',
-                      footerIcon: Icons.bluetooth_searching,
-                      highlighted: true,
-                      onTap: _onTapV1,
+                    _carouselCard(
+                      0,
+                      _LightstickCard(
+                        versionLabel: 'V1',
+                        imageUrl: _v1ImageUrl,
+                        footer: isScanning
+                            ? 'Buscando tu lightstick...'
+                            : 'Toca para buscar tu lightstick',
+                        footerIcon: Icons.bluetooth_searching,
+                        highlighted: true,
+                        onTap: _onTapV1,
+                      ),
                     ),
-                    _LightstickCard(
-                      versionLabel: 'V2',
-                      imageUrl: _v2ImageUrl,
-                      footer: 'Próximamente...',
-                      footerIcon: Icons.hourglass_empty,
-                      highlighted: false,
-                      onTap: _onTapV2,
+                    _carouselCard(
+                      1,
+                      _LightstickCard(
+                        versionLabel: 'V2',
+                        imageUrl: _v2ImageUrl,
+                        footer: 'Próximamente...',
+                        footerIcon: Icons.hourglass_empty,
+                        highlighted: false,
+                        onTap: _onTapV2,
+                      ),
                     ),
                   ],
                 ),
@@ -216,7 +246,7 @@ class _ScanScreenState extends State<ScanScreen> {
                       const SizedBox(height: 12),
                       Text(
                         ble.error!,
-                        style: const TextStyle(color: Colors.redAccent),
+                        style: const TextStyle(color: Color(0xFFFF5252)),
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -301,7 +331,8 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 }
 
-/// Banner superior con el nombre de la app y brillo rojo sobre negro.
+/// Banner superior: logo de letras sobre degradado negro y rojo
+/// profundo, como la app oficial, con el nombre de la app debajo.
 class _Banner extends StatelessWidget {
   const _Banner();
 
@@ -313,11 +344,11 @@ class _Banner extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF3D0A0A), Color(0xFF140404), Colors.black],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2B0606), Color(0xFF120202), Colors.black],
         ),
-        border: Border.all(color: const Color(0xFF5A1414)),
+        border: Border.all(color: const Color(0xFFB71C1C)),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFFE53935).withOpacity(0.25),
@@ -327,45 +358,56 @@ class _Banner extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
         children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFFE53935),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFE53935).withOpacity(0.7),
-                  blurRadius: 20,
-                  spreadRadius: 2,
+          // Logo de letras en blanco sobre el fondo oscuro. Si el
+          // archivo blanco aún no está en el proyecto, se muestra el
+          // logo original dentro de una pastilla blanca.
+          Image.asset(
+            'assets/images/stray_kids_logo_white.png',
+            height: 64,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) {
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(999),
                 ),
-              ],
-            ),
-            child: const Icon(Icons.lightbulb, color: Colors.white, size: 30),
+                child: Image.asset(
+                  'assets/images/stray_kids_logo.png',
+                  height: 44,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Text(
+                      'STRAY KIDS',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 3,
+                        color: Color(0xFFB71C1C),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
           ),
-          const SizedBox(width: 16),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'NachiGlow',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.1,
-                    color: Colors.white,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Controla tu lightstick por Bluetooth',
-                  style: TextStyle(fontSize: 13.5, color: Colors.white70),
-                ),
-              ],
+          const SizedBox(height: 10),
+          const Text(
+            'NachiGlow',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.1,
+              color: Colors.white,
             ),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Controla tu lightstick por Bluetooth',
+            style: TextStyle(fontSize: 13.5, color: Colors.white70),
           ),
         ],
       ),
@@ -482,7 +524,7 @@ class _LightstickCard extends StatelessWidget {
                       footerIcon,
                       size: 19,
                       color: highlighted
-                          ? const Color(0xFFFF8A80)
+                          ? const Color(0xFFFF5252)
                           : Colors.white54,
                     ),
                     const SizedBox(width: 6),
@@ -523,7 +565,7 @@ class _DeviceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.lightbulb, color: Colors.redAccent),
+        leading: const Icon(Icons.lightbulb, color: Color(0xFFFF5252)),
         title: Text(result.device.platformName.isEmpty
             ? '(sin nombre)'
             : result.device.platformName),
