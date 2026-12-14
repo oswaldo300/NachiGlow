@@ -44,7 +44,8 @@ String lightModeName(LightMode mode) => switch (mode) {
 
 /// Motor de shows y efectos de luz: manda colores con un Timer de
 /// 100 ms; cada color pasa por setRgb, que lo mapea al preset A5
-/// más cercano (variante 01 de color fijo). Para el
+/// real alcanzable más cercano (solo hay 4: rojo, naranja,
+/// verde y azul, vía A5 variante 02). Para el
 /// timer si cambia el modo, se apaga la luz o se desconecta.
 class LightShowEngine extends ChangeNotifier {
   LightShowEngine(this.ble) : music = MusicReactive(ble);
@@ -61,8 +62,9 @@ class LightShowEngine extends ChangeNotifier {
   /// Colores para degradado (2) y personalizado (2-4).
   List<Color> colors = [Colors.red, Colors.blue];
 
-  /// En modo personalizado: true = fundido, false = salto.
-  bool fade = true;
+  /// Sin uso: no hay fundido posible, todo es salto entre
+  /// los 4 colores reales. Se conserva por compatibilidad.
+  bool fade = false;
 
   /// Color base para respiración y estrobo.
   Color baseColor = Colors.red;
@@ -207,101 +209,91 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-  /// Degradado: funde SOLO entre colors[0] y colors[1], ida y
-  /// vuelta, por el camino corto de tono (HSV). Antes el lerp RGB
-  /// rojo->azul pasaba por morados y la cuantización a presets
-  /// dejaba ver como 4 colores; con A9 directo el fundido es
-  /// continuo entre los 2 elegidos. Periodo base 4 s a 1x.
+  /// Degradado: alterna SOLO entre los 2 colores elegidos, con
+  /// salto directo. No hay fundido posible: el firmware solo
+  /// salta entre los 4 colores reales y los pasos intermedios
+  /// se veían como colores extra. Cada color elegido se mapea
+  /// al real más cercano (setRgb). Periodo base ~0.8 s por
+  /// color a 1x, más rápido que Two Color.
   void _tickGradient() {
     if (colors.length < 2) return;
-    _phase += 0.1 * speed / 4.0; // 0.1 s por tick
-    if (_phase >= 1) _phase -= 1;
-    final t = _phase < 0.5 ? _phase * 2 : 2 - _phase * 2;
-    final a = HSVColor.fromColor(colors[0]);
-    final b = HSVColor.fromColor(colors[1]);
-    var dh = b.hue - a.hue;
-    if (dh > 180) dh -= 360;
-    if (dh < -180) dh += 360;
-    final c = HSVColor.fromAHSV(
-      1.0,
-      (a.hue + dh * t) % 360,
-      a.saturation + (b.saturation - a.saturation) * t,
-      a.value + (b.value - a.value) * t,
-    ).toColor();
-    _sendRgb(c);
+    final every = (8 / speed).round().clamp(2, 40);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    _customIndex = (_customIndex + 1) % 2;
+    _sendRgb(colors[_customIndex]);
   }
 
-  /// Rotaciones: el tono gira continuo por todo el círculo,
-  /// una vuelta cada ~12 s a 1x (la velocidad la acorta).
+  /// Rotaciones: gira por los 4 colores reales en orden
+  /// (rojo, naranja, verde, azul), un paso cada ~0.6 s a 1x.
   void _tickRotations() {
-    _phase = (_phase + 3.0 * speed) % 360; // grados por tick
-    final c = HSVColor.fromAHSV(1.0, _phase, 0.95, 1.0).toColor();
-    _sendRgb(c);
+    final every = (6 / speed).round().clamp(2, 30);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    _effectStep = (_effectStep + 1) % NachimbongBle.realColors.length;
+    _sendRealColor(_effectStep);
   }
 
-  /// Arcoíris: recorre los presets 1..27 en orden, un paso cada
-  /// ~0.5 s a 1x (la velocidad acorta o alarga el paso).
+  /// Arcoíris: recorre los 4 colores reales en orden, un paso
+  /// cada ~1 s a 1x (la velocidad acorta o alarga el paso).
+  /// No hay espectro completo: el firmware solo da 4 colores.
   void _tickRainbow() {
-    final every = (5 / speed).round().clamp(2, 20);
+    final every = (10 / speed).round().clamp(2, 40);
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    _effectPreset = _effectPreset >= 27 ? 1 : _effectPreset + 1;
-    _sendPreset(_effectPreset);
+    _effectStep = (_effectStep + 1) % NachimbongBle.realColors.length;
+    _sendRealColor(_effectStep);
   }
 
-  /// Party: presets saturados al azar, rápido pero sin pasar de
-  /// 5 destellos por segundo a ninguna velocidad.
+  /// Party: colores reales al azar, rápido pero sin pasar de
+  /// ~3 cambios por segundo a ninguna velocidad.
   void _tickParty() {
-    final every = (2 / speed).round().clamp(2, 4);
+    final every = (3 / speed).round().clamp(2, 6);
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    var next = _effectPreset;
-    while (next == _effectPreset) {
-      next = 1 + _random.nextInt(27); // 1..27, sin blanco
+    var next = _effectStep;
+    while (next == _effectStep) {
+      next = _random.nextInt(NachimbongBle.realColors.length);
     }
-    _effectPreset = next;
-    _sendPreset(next);
+    _effectStep = next;
+    _sendRealColor(next);
   }
 
-  /// Therapy: respiración lenta entre pasos de preset de la misma
-  /// familia de tono que el color base (±3 presets, ida y vuelta,
-  /// un paso por segundo a 1x).
+  /// Therapy: cambio lento entre los colores reales, un paso
+  /// cada ~2.5 s a 1x. Sin transiciones suaves posibles: el
+  /// firmware solo salta entre los 4 colores.
   void _tickTherapy() {
-    final every = (10 / speed).round().clamp(4, 40);
+    final every = (25 / speed).round().clamp(8, 100);
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    final base = NachimbongBle.nearestPreset(
-        baseColor.red, baseColor.green, baseColor.blue);
-    _effectStep += _effectDir;
-    if (_effectStep >= 3) {
-      _effectStep = 3;
-      _effectDir = -1;
-    } else if (_effectStep <= -3) {
-      _effectStep = -3;
-      _effectDir = 1;
-    }
-    _effectPreset = (base + _effectStep).clamp(1, 27);
-    _sendPreset(_effectPreset);
+    _effectStep = (_effectStep + 1) % NachimbongBle.realColors.length;
+    _sendRealColor(_effectStep);
   }
 
-  /// Candle: parpadeo cálido irregular entre los presets 2, 3 y 4
-  /// (naranja, ámbar, amarillo dorado), con esperas al azar.
+  /// Candle: parpadeo cálido app-driven, solo naranja con
+  /// apagones cortos e irregulares, como una vela. Antes
+  /// alternaba presets 2/3/4, que en real son verde, naranja
+  /// y azul: por eso parecía Party. El A4 nativo 4 queda solo
+  /// en modo autónomo, etiquetado como efecto del firmware.
   void _tickCandle() {
+    if (_writing) return;
     if (_effectWait > 0) {
       _effectWait--;
       return;
     }
-    _effectWait = ((_random.nextInt(5) + 2) / speed).round().clamp(1, 12);
-    const warm = [2, 3, 4];
-    var next = _effectPreset;
-    while (next == _effectPreset) {
-      next = warm[_random.nextInt(warm.length)];
+    _strobeOn = !_strobeOn;
+    if (_strobeOn) {
+      _effectWait = ((_random.nextInt(5) + 3) / speed).round().clamp(2, 16);
+      _sendRealColor(1); // naranja
+    } else {
+      _effectWait = ((_random.nextInt(2) + 1) / speed).round().clamp(1, 6);
+      _sendOff();
     }
-    _effectPreset = next;
-    _sendPreset(next);
   }
 
   /// Two Color: alterna los dos colores elegidos en la UI
@@ -316,58 +308,75 @@ class LightShowEngine extends ChangeNotifier {
     _sendRgb(colors[_customIndex]);
   }
 
-  /// Manda un preset de la tabla real vía setRgb (mapea a sí
-  /// mismo) para reusar coalescencia y registro.
-  void _sendPreset(int preset) {
-    final argb = NachimbongBle.presets[preset].argb;
-    _sendRgb(Color(argb));
+  /// Manda el color real [index] de NachimbongBle.realColors.
+  void _sendRealColor(int index) {
+    final c = NachimbongBle.realColors[index];
+    _sendRgb(Color(c.argb));
   }
 
-  /// Respiración (Dimming): el color base sube y baja de
-  /// intensidad escalando su RGB (mapea a presets variante 02). Antes solo
-  /// mandaba A3 de brillo, que el firmware ignora, y por eso
-  /// nunca cambiaba ni a x3. Ciclo base ~4 s a 1x; la velocidad
-  /// multiplica el avance de fase en cada tick.
+  /// Manda un preset directo, sin coalescencia de setRgb:
+  /// para Flash, donde el apagado cancelaba el color en espera.
+  Future<void> _sendPresetDirect(int preset) async {
+    if (_writing) return;
+    _writing = true;
+    try {
+      await ble.setPreset(preset);
+    } catch (_) {
+    } finally {
+      _writing = false;
+    }
+  }
+
+  /// Respiración (Dimming): pulso lento del color base,
+  /// encendido y apagado como una respiración. No hay
+  /// intensidad intermedia alcanzable (el A3 se ignora y el
+  /// color solo salta entre 4), así que el pulso es on/off.
+  /// Ciclo base ~4 s a 1x; x3 lo acelera de verdad.
   void _tickBreathing() {
+    if (_writing) return;
     _phase += (2 * math.pi / 40) * speed; // 40 ticks = 4 s a 1x
-    final scale = 0.15 + 0.85 * (0.5 + 0.5 * math.sin(_phase));
-    final c = Color.fromARGB(
-      255,
-      (baseColor.red * scale).round().clamp(0, 255),
-      (baseColor.green * scale).round().clamp(0, 255),
-      (baseColor.blue * scale).round().clamp(0, 255),
-    );
-    _sendRgb(c);
-  }
-
-  /// Estrobo: alterna color y apagado. Máx 5 destellos/s (10 cmd/s).
-  void _tickStrobe() {
-    final every = (2 / speed).round().clamp(1, 4);
-    _dwellTick++;
-    if (_dwellTick < every) return;
-    _dwellTick = 0;
-    _strobeOn = !_strobeOn;
-    if (_strobeOn) {
+    final on = math.sin(_phase) > 0;
+    if (on == _strobeOn) return;
+    _strobeOn = on;
+    if (on) {
       _sendRgb(baseColor);
     } else {
       _sendOff();
     }
   }
 
-  /// Personalizado: recorre colors (2-4). Con fundido interpola entre
-  /// colores; con salto cambia de golpe. Dwell base 1.5 s por color a 1x.
+  /// Flash: destellos del color base, encendido/apagado.
+  /// Antes se quedaba fijo: alternaba cada 200 ms pero el
+  /// color pasaba por la coalescencia de setRgb (250 ms) y el
+  /// apagado cancelaba el color pendiente antes de salir.
+  /// Ahora el encendido va directo por setPreset, el periodo
+  /// es 500 ms a 1x y ningún toggle se pierde mientras una
+  /// escritura sigue en curso.
+  void _tickStrobe() {
+    if (_writing) return;
+    final every = (5 / speed).round().clamp(2, 20);
+    _dwellTick++;
+    if (_dwellTick < every) return;
+    _dwellTick = 0;
+    _strobeOn = !_strobeOn;
+    if (_strobeOn) {
+      final real = NachimbongBle.nearestRealColor(
+          baseColor.red, baseColor.green, baseColor.blue);
+      _sendPresetDirect(real.preset);
+    } else {
+      _sendOff();
+    }
+  }
+
+  /// Personalizado: recorre colors (2-4) con salto directo,
+  /// sin fundido (no es posible con los 4 colores reales).
+  /// Dwell base 1.5 s por color a 1x.
   void _tickCustom() {
     if (colors.length < 2) return;
     final ticksPerColor = (15 / speed).round().clamp(3, 60);
     _dwellTick++;
-    final from = colors[_customIndex % colors.length];
-    final to = colors[(_customIndex + 1) % colors.length];
-    if (fade) {
-      final t = (_dwellTick / ticksPerColor).clamp(0.0, 1.0);
-      final c = Color.lerp(from, to, t) ?? from;
-      _sendRgb(c);
-    } else if (_dwellTick == 1) {
-      _sendRgb(from);
+    if (_dwellTick == 1) {
+      _sendRgb(colors[_customIndex % colors.length]);
     }
     if (_dwellTick >= ticksPerColor) {
       _dwellTick = 0;
