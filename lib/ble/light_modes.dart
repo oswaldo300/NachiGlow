@@ -296,10 +296,16 @@ class LightShowEngine extends ChangeNotifier {
     }
     _strobeOn = !_strobeOn;
     if (_strobeOn) {
-      _effectWait = ((_random.nextInt(5) + 3) / speed).round().clamp(2, 16);
+      // Encendido 600-1100 ms a 1x.
+      _effectWait = ((_random.nextInt(6) + 6) / speed).round().clamp(3, 24);
       _sendRealColor(1); // naranja
     } else {
-      _effectWait = ((_random.nextInt(2) + 1) / speed).round().clamp(1, 6);
+      // Apagado 400-700 ms a 1x: antes era 100-200 ms y en
+      // vivo (log 14 dic 02:13) el parpadeo no se veía, el
+      // color parecía fijo. Cada toggle queda en el BLE log
+      // (Show → preset / Show → apagar) para verificar que
+      // el A2 realmente apaga.
+      _effectWait = ((_random.nextInt(4) + 4) / speed).round().clamp(3, 16);
       _sendOff();
     }
   }
