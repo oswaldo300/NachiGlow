@@ -413,6 +413,16 @@ class NachimbongBle extends ChangeNotifier {
     // Sin pedir MTU grande: la app oficial nunca lo pide y el
     // firmware del V1 espera el MTU por defecto (23). Pasar
     // mtu: null evita la negociación a 512 de flutter_blue_plus.
+    // Si quedó una conexión GATT vieja a medias (sesión anterior,
+    // intento fallido), cerrarla antes de conectar: conectar encima
+    // es la causa típica del android-code 133.
+    if (device.isConnected) {
+      _logLine('Cerrando conexión GATT anterior antes de conectar...');
+      try {
+        await device.disconnect();
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
     await device.connect(timeout: const Duration(seconds: 15), mtu: null);
     _logLine('Conectado. Descubriendo servicios...');
 
@@ -431,9 +441,12 @@ class NachimbongBle extends ChangeNotifier {
             'writeNoResp=${p.writeWithoutResponse} notify=${p.notify}');
       }
     }
-    for (final line in _gattMap) {
-      _logLine(line);
-    }
+    // Mapa GATT guardado sin loguearlo línea por línea al conectar:
+    // cada _logLine reconstruye la UI y el registro tiene tope de
+    // 200 líneas. El mapa completo solo se loguea al tocar el
+    // botón de diagnóstico.
+    _logLine('Servicios descubiertos: ${services.length} '
+        '(mapa GATT guardado para el diagnóstico).');
 
     BluetoothService? targetService;
     for (final s in services) {
@@ -648,6 +661,11 @@ class NachimbongBle extends ChangeNotifier {
       } catch (e) {
         _logLine('Intento $attempt de reconexión falló: '
             '${e.toString().replaceFirst('Exception: ', '')}');
+        // Cerrar cualquier GATT a medias antes del siguiente
+        // intento, para que no queme el intento con error 133.
+        try {
+          await device.disconnect();
+        } catch (_) {}
       }
     }
     _reconnecting = false;
@@ -791,9 +809,7 @@ class NachimbongBle extends ChangeNotifier {
 
     if (!forceVerification && (pin1 != 0 || pin2 != 0)) {
       // Ya tiene PIN: confirmar directo con el PIN leído del B7.
-      _logLine('Esperando 2 s antes de confirmar AD '
-          '(delay de la app oficial, experimento 14 dic 2026).');
-      await Future.delayed(const Duration(seconds: 2));
+      await Future.delayed(const Duration(seconds: 1));
       _logLine('→ AD: confirmar PIN guardado');
       await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
       _logLine('Handshake AD completo.');
@@ -812,9 +828,7 @@ class NachimbongBle extends ChangeNotifier {
         _logLine('PIN recordado para este lightstick: '
             '${stored.$1} ${stored.$2}. Confirmando sin colores...');
         try {
-          _logLine('Esperando 2 s antes de confirmar AD '
-              '(delay de la app oficial, experimento 14 dic 2026).');
-          await Future.delayed(const Duration(seconds: 2));
+          await Future.delayed(const Duration(seconds: 1));
           _logLine('→ AD: confirmar PIN recordado');
           await _sendAdAndWaitPaso(
             [0xFF, 0xAD, 0x03, 0x02, stored.$1, stored.$2, 0xFF],
@@ -879,9 +893,7 @@ class NachimbongBle extends ChangeNotifier {
     final newPin2 = reg.length > 6 ? reg[6] : 0;
     _logLine('PIN nuevo recibido: $newPin1 $newPin2');
 
-    _logLine('Esperando 2 s antes de confirmar AD '
-        '(delay de la app oficial, experimento 14 dic 2026).');
-    await Future.delayed(const Duration(seconds: 2));
+    await Future.delayed(const Duration(seconds: 1));
     _logLine('→ AD: confirmar PIN nuevo');
     await _sendAdAndWaitPaso(
         [0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF], 2);
