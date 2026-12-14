@@ -59,8 +59,28 @@ class LightShowEngine extends ChangeNotifier {
   // ADAPTER (UI actual): selectores de secuencia (hasta 4,
   // null = apagada) y de dos colores. Al arrancar se vuelcan
   // a [colors], que es lo que lee el motor estable.
-  List<Color?> sequenceColors = [Colors.green, Colors.blue, null, null];
-  List<Color> twoColors = [Colors.red, Colors.blue];
+  List<Color?> _sequenceColors = [Colors.green, Colors.blue, null, null];
+  List<Color?> get sequenceColors => _sequenceColors;
+  set sequenceColors(List<Color?> value) {
+    _sequenceColors = value;
+    // Si el show corre, aplicar el cambio en vivo (antes solo
+    // se volcaba al arrancar y tocar selectores no hacía nada).
+    if (activeMode == LightMode.gradient ||
+        activeMode == LightMode.rotations ||
+        activeMode == LightMode.custom) {
+      final picked = value.whereType<Color>().toList();
+      if (picked.length >= 2) colors = picked;
+    }
+  }
+
+  List<Color> _twoColors = [Colors.red, Colors.blue];
+  List<Color> get twoColors => _twoColors;
+  set twoColors(List<Color> value) {
+    _twoColors = value;
+    if (activeMode == LightMode.twoColor && value.length >= 2) {
+      colors = List.of(value);
+    }
+  }
 
   /// En modo personalizado: true = fundido, false = salto.
   bool fade = true;

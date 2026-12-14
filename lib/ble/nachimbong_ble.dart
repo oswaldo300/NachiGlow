@@ -592,8 +592,8 @@ class NachimbongBle extends ChangeNotifier {
       if (!_ledOn || !_fixedPresetMode || _showActive) return;
       final preset = _currentPresetSent ?? _lastPreset;
       try {
-        // Sin log por latido: solo se registra si falla, para no
-        // llenar el registro (tope 200 líneas) de heartbeats.
+        _logLine('Heartbeat: reaplicando preset $preset '
+            '(${presets[preset].name}).');
         final acked = await _sendPresetFrame(preset, quiet: true);
         if (!acked) {
           _logLine('Heartbeat: preset $preset SIN ACK; '
@@ -843,7 +843,15 @@ class NachimbongBle extends ChangeNotifier {
     // ámbar han bloqueado el stick en vivo, ni en verificación.
     final coldChoices =
         colorChoices.where((c) => c.preset == 10 || c.preset == 20).toList();
-    final target = coldChoices[Random().nextInt(coldChoices.length)];
+    // Alternar: nunca repetir el color de la verificación
+    // anterior (en vivo salía siempre azul); entre verde y azul
+    // se elige al azar excluyendo el último usado.
+    final options =
+        coldChoices.where((c) => c.preset != _verificationPreset).toList();
+    final pool = options.isEmpty ? coldChoices : options;
+    final target = pool[Random().nextInt(pool.length)];
+    _logLine('Verificación: color elegido ${target.name} '
+        '(preset ${target.preset}).');
     _lastPreset = target.preset;
     _lastRgb = [
       (target.argb >> 16) & 0xFF,
@@ -1053,7 +1061,7 @@ class NachimbongBle extends ChangeNotifier {
 
   /// Borra el registro solo cuando el usuario lo pide con el botón.
   /// El registro NO se limpia solo al escanear, desconectar ni
-  /// reconectar; solo lo limita el tope de 200 líneas.
+  /// reconectar; solo lo limita el tope de 2000 líneas.
   void clearLog() {
     _log.clear();
     notifyListeners();
@@ -1158,7 +1166,7 @@ class NachimbongBle extends ChangeNotifier {
     _currentPresetSent = null;
     _cancelPendingRgb();
     _logLine('→ Apagar LED');
-    await _write([0xFF, 0xA2, 0xFF]);
+    await _write([0xFF, 0xA2, 0x00, 0xFF]); // trama oficial completa
   }
 
   /// Color pedido por la rueda o un show (0-255 por canal).
@@ -1402,7 +1410,7 @@ class NachimbongBle extends ChangeNotifier {
     final t =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
     _log.add('[$t] $line');
-    if (_log.length > 200) _log.removeRange(0, _log.length - 200);
+    if (_log.length > 2000) _log.removeRange(0, _log.length - 2000);
     notifyListeners();
   }
 
