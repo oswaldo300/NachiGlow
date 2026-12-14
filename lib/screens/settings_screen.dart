@@ -521,12 +521,15 @@ class _DedicationState extends State<_Dedication>
                   ],
                 ),
               ),
-              child: Transform.scale(
-                scale: 1 + 0.16 * pulse,
-                child: Icon(
-                  Icons.favorite,
-                  size: 40,
-                  color: kCrimsonLight,
+              child: GestureDetector(
+                onTap: () => _rainHearts(context),
+                child: Transform.scale(
+                  scale: 1 + 0.16 * pulse,
+                  child: Icon(
+                    Icons.favorite,
+                    size: 40,
+                    color: kCrimsonLight,
+                  ),
                 ),
               ),
             ),
@@ -551,4 +554,113 @@ class _DedicationState extends State<_Dedication>
       },
     );
   }
+}
+
+/// Lluvia de corazones de arriba a abajo de toda la pantalla
+/// al tocar el corazón de la dedicatoria. No bloquea toques
+/// y se retira sola al terminar (~3 s).
+void _rainHearts(BuildContext context) {
+  final overlay = Overlay.of(context);
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _HeartRain(onDone: () => entry.remove()),
+  );
+  overlay.insert(entry);
+}
+
+class _HeartRain extends StatefulWidget {
+  const _HeartRain({required this.onDone});
+
+  final VoidCallback onDone;
+
+  @override
+  State<_HeartRain> createState() => _HeartRainState();
+}
+
+class _HeartRainState extends State<_HeartRain>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3200),
+  )..forward().whenComplete(widget.onDone);
+
+  final _random = math.Random();
+  late final List<_FallingHeart> _hearts = List.generate(
+    30,
+    (_) => _FallingHeart(
+      x: _random.nextDouble(),
+      delay: _random.nextDouble() * 0.45,
+      speed: 0.75 + _random.nextDouble() * 0.5,
+      size: 16 + _random.nextDouble() * 26,
+      sway: 14 + _random.nextDouble() * 30,
+      phase: _random.nextDouble() * math.pi * 2,
+      opacity: 0.55 + _random.nextDouble() * 0.45,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value;
+          return Stack(
+            children: [
+              for (final heart in _hearts) _heartAt(heart, t, size),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _heartAt(_FallingHeart heart, double t, Size size) {
+    final progress = ((t - heart.delay) / (1 - heart.delay)).clamp(0.0, 1.0);
+    if (progress <= 0) return const SizedBox.shrink();
+    final fall = Curves.easeIn.transform(progress) * heart.speed;
+    final y = -50 + fall * (size.height + 100);
+    final x = heart.x * size.width +
+        math.sin(progress * math.pi * 4 + heart.phase) * heart.sway;
+    final fade = progress < 0.85 ? 1.0 : 1.0 - (progress - 0.85) / 0.15;
+    return Positioned(
+      left: x,
+      top: y,
+      child: Opacity(
+        opacity: (heart.opacity * fade).clamp(0.0, 1.0),
+        child: Icon(
+          Icons.favorite,
+          size: heart.size,
+          color: kCrimsonLight,
+        ),
+      ),
+    );
+  }
+}
+
+class _FallingHeart {
+  const _FallingHeart({
+    required this.x,
+    required this.delay,
+    required this.speed,
+    required this.size,
+    required this.sway,
+    required this.phase,
+    required this.opacity,
+  });
+
+  final double x;
+  final double delay;
+  final double speed;
+  final double size;
+  final double sway;
+  final double phase;
+  final double opacity;
 }
