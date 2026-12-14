@@ -140,6 +140,37 @@ class NachimbongBle extends ChangeNotifier {
     ColorChoice(20, 0xFF0000FF, 'Azul'),
   ];
 
+  /// Paleta ESTABLE para shows/efectos: en vivo (14 dic 2026)
+  /// solo la familia azul/verde aguanta; rojo/naranja/ámbar
+  /// confirman (ACK) y el stick se cae ~1 s después y queda
+  /// bloqueado. Cada entrada es clase azul (preset % 4 == 0)
+  /// o verde (% 4 == 2), las dos clases estables.
+  static const List<ColorChoice> stableShowColors = [
+    ColorChoice(10, 0xFF00FF00, 'Verde'),
+    ColorChoice(14, 0xFF00FFE0, 'Turquesa'),
+    ColorChoice(16, 0xFF00C9FF, 'Celeste'),
+    ColorChoice(20, 0xFF0000FF, 'Azul'),
+  ];
+
+  /// Color estable de show más cercano a un RGB pedido. Un
+  /// color cálido pedido en un efecto se mapea al frío más
+  /// cercano: nunca sale un preset cálido desde un show.
+  static ColorChoice nearestStableShowColor(int r, int g, int b) {
+    var best = stableShowColors.first;
+    var bestDistance = double.infinity;
+    for (final c in stableShowColors) {
+      final dr = r - ((c.argb >> 16) & 0xFF);
+      final dg = g - ((c.argb >> 8) & 0xFF);
+      final db = b - (c.argb & 0xFF);
+      final distance = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = c;
+      }
+    }
+    return best;
+  }
+
   /// Color real alcanzable más cercano a un RGB pedido.
   static ColorChoice nearestRealColor(int r, int g, int b) {
     var best = realColors.first;
