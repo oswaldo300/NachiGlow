@@ -200,27 +200,6 @@ class _ControlScreenState extends State<ControlScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              // Interruptor Power ON/OFF visible, como la app V2
-              // (el orbe también prende/apaga al tocarlo).
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text('Power',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w600, letterSpacing: 1.2)),
-                  const SizedBox(width: 8),
-                  Switch(
-                    value: _isOn,
-                    activeColor: _red,
-                    onChanged: _busyAction != null
-                        ? null
-                        : (_) => _togglePower(),
-                  ),
-                  Text(_isOn ? 'ON' : 'OFF',
-                      style: const TextStyle(color: Colors.white54)),
-                ],
-              ),
               const SizedBox(height: 22),
               const _SectionTitle('Color'),
               const SizedBox(height: 10),
@@ -285,7 +264,7 @@ class _ControlScreenState extends State<ControlScreen> {
               const _SectionTitle('Brillo'),
               const SizedBox(height: 4),
               const Text(
-                'Brillo por software sobre el color (el A3 oficial lo ignora el firmware)',
+                'Experimental: el firmware puede ignorar el comando de brillo',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -974,10 +953,13 @@ class _EffectRow extends StatelessWidget {
       padding: EdgeInsets.only(bottom: last ? 0 : 12),
       child: Row(
         children: [
-          SizedBox(width: 132, child: Align(
-            alignment: Alignment.centerLeft,
-            child: pill,
-          )),
+          SizedBox(
+            width: 132,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(fit: BoxFit.scaleDown, child: pill),
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
