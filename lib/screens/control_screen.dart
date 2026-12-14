@@ -72,6 +72,18 @@ class _ControlScreenState extends State<ControlScreen> {
   /// Mientras el dedo arrastra la rueda, la página no
   /// desplaza: la rueda absorbe el gesto completo.
   bool _ringDragging = false;
+
+  /// Expansión radial del color recién elegido por la pantalla.
+  Color? _revealColor;
+  int _revealSeq = 0;
+
+  void _expandColor(Color c) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    setState(() {
+      _revealColor = c;
+      _revealSeq++;
+    });
+  }
   bool _celebrating = true;
 
   NachimbongBle get ble => widget.ble;
@@ -294,6 +306,7 @@ class _ControlScreenState extends State<ControlScreen> {
                                 _selectedPreset = choice.preset;
                                 _duo = null;
                               });
+                              _expandColor(c);
                               () async {
                                 await _engine.stop();
                                 await ble.setPreset(choice.preset,
@@ -745,6 +758,34 @@ class _ControlScreenState extends State<ControlScreen> {
               ),
             ),
           ),
+          if (_revealColor != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(_revealSeq),
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOutCubic,
+                  onEnd: () {
+                    if (mounted) setState(() => _revealColor = null);
+                  },
+                  builder: (context, t, _) {
+                    final size = MediaQuery.sizeOf(context);
+                    final maxR =
+                        math.sqrt(size.width * size.width +
+                            size.height * size.height);
+                    return CustomPaint(
+                      painter: _ColorRevealPainter(
+                        color: _revealColor!,
+                        center: Offset(size.width / 2, size.height * 0.28),
+                        radius: maxR * t,
+                        opacity: 0.32 * (1 - t),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           if (_celebrating)
             Positioned.fill(
               child: IgnorePointer(
@@ -834,6 +875,35 @@ class _Header extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Círculo del color elegido expandiéndose por la pantalla
+/// y desvaneciéndose al asentarse el tinte de fondo.
+class _ColorRevealPainter extends CustomPainter {
+  const _ColorRevealPainter({
+    required this.color,
+    required this.center,
+    required this.radius,
+    required this.opacity,
+  });
+
+  final Color color;
+  final Offset center;
+  final double radius;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = color.withOpacity(opacity.clamp(0.0, 1.0)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ColorRevealPainter old) =>
+      old.radius != radius || old.color != color || old.opacity != opacity;
 }
 
 /// Orbe luminoso con el color actual; tocarlo prende o apaga.

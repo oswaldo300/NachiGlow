@@ -9,6 +9,7 @@ import 'ble/saved_devices.dart';
 import 'screens/control_screen.dart';
 import 'screens/scan_screen.dart';
 import 'widgets/connect_jingle.dart';
+import 'widgets/nachimbong_spinner.dart';
 
 void main() {
   runApp(const NachimbongApp());
@@ -154,13 +155,7 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             const SizedBox(height: 32),
-            SizedBox(
-              width: 120,
-              child: LinearProgressIndicator(
-                color: kCrimson,
-                backgroundColor: Colors.white12,
-              ),
-            ),
+            const NachimbongSpinner(size: 44),
           ],
         ),
       ),

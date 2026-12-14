@@ -134,7 +134,7 @@ class NachimbongBle extends ChangeNotifier {
   // del verde (10 % 4 = 2) y el 3 en la naranja.
   static const List<ColorChoice> realColors = [
     ColorChoice(1, 0xFFD90429, 'Rojo'),
-    ColorChoice(3, 0xFFFF5B00, 'Naranja'),
+    ColorChoice(3, 0xFFFF8B00, 'Naranja'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul'),
   ];

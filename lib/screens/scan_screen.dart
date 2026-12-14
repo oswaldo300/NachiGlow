@@ -8,6 +8,7 @@ import '../ble/nachimbong_ble.dart';
 import '../ble/saved_devices.dart';
 import '../widgets/connecting_lightstick.dart';
 import '../widgets/lightstick_render.dart';
+import '../widgets/nachimbong_spinner.dart';
 import 'settings_screen.dart';
 
 /// Pantalla principal: banner, pasarela V1/V2, escaneo y conexión.
@@ -417,8 +418,11 @@ class _ScanScreenState extends State<ScanScreen> {
                         ),
                         child: Column(
                           children: [
-                            const Icon(Icons.bluetooth_searching,
-                                size: 30, color: Colors.white38),
+                            if (isScanning)
+                              const NachimbongSpinner(size: 40)
+                            else
+                              const Icon(Icons.bluetooth_searching,
+                                  size: 30, color: Colors.white38),
                             const SizedBox(height: 10),
                             Text(
                               tr('nothingYet'),

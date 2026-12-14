@@ -7,10 +7,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_settings.dart';
 import '../l10n.dart';
 import '../ble/nachimbong_ble.dart';
+import '../widgets/nachimbong_spinner.dart';
 
 /// Configuraciones: tema de la app, reporte de errores con el
 /// registro BLE, diagnóstico y ajustes genéricos.
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.settings,
@@ -19,6 +20,17 @@ class SettingsScreen extends StatelessWidget {
 
   final AppSettings settings;
   final NachimbongBle ble;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _languageLoading = false;
+
+  AppSettings get settings => widget.settings;
+  NachimbongBle get ble => widget.ble;
+
 
   String get _logText => ble.log.join('\n');
 
@@ -151,8 +163,19 @@ class SettingsScreen extends StatelessWidget {
                                     label:
                                         Text('${lang.flag} ${lang.nativeName}'),
                                     selected: settings.language == lang,
-                                    onSelected: (_) =>
-                                        settings.setLanguage(lang),
+                                    onSelected: (_) async {
+                                      if (settings.language == lang) return;
+                                      setState(
+                                          () => _languageLoading = true);
+                                      settings.setLanguage(lang);
+                                      await Future<void>.delayed(
+                                          const Duration(
+                                              milliseconds: 450));
+                                      if (mounted) {
+                                        setState(() =>
+                                            _languageLoading = false);
+                                      }
+                                    },
                                   ),
                                 ),
                             ],
@@ -278,6 +301,13 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (_languageLoading)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black.withOpacity(0.45),
+                child: const Center(child: NachimbongSpinner(size: 52)),
+              ),
+            ),
         ],
       ),
     );
