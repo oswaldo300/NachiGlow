@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../l10n.dart';
 import 'saved_devices.dart';
 
 /// Estado de la conexión con el lightstick.
@@ -197,6 +198,7 @@ class NachimbongBle extends ChangeNotifier {
       List.unmodifiable(_verificationOptions);
 
   Completer<List<int>>? _b4Completer;
+  final Map<int, Completer<List<int>>> _diagWaiters = {};
   Completer<List<int>>? _b7Completer;
   Completer<List<int>>? _adCompleter;
   Completer<int>? _colorCompleter;
@@ -367,13 +369,46 @@ class NachimbongBle extends ChangeNotifier {
       _intentionalDisconnect = false;
       _reconnecting = false;
       _error = null;
-      await _connectAndHandshake(device);
-    } catch (e) {
-      _error = e.toString().replaceFirst('Exception: ', '');
-      _logLine('Error: $_error');
-      _intentionalDisconnect = true;
-      await _cleanupConnection();
-      _setState(NachimbongState.error);
+      // Hasta 3 intentos: en vivo (14 dic 2026) el stick
+      // rechazaba la conexión al instante con android-code 133
+      // una y otra vez (~1 s entre intentos). Entre intentos:
+      // cerrar el GATT, limpiar su caché, esperar 2-3 s y
+      // confirmar por escaneo que sigue anunciándose antes de
+      // reintentar. El código crudo solo va al registro; el
+      // usuario ve un mensaje claro en su idioma.
+      Object? lastError;
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await _connectAndHandshake(device);
+          lastError = null;
+          break;
+        } catch (e) {
+          lastError = e;
+          _logLine('Intento $attempt de conexión falló: $e');
+          if (!_isConnectPhaseError(e) || attempt == 3) break;
+          await _resetGatt(device);
+          final wait = Duration(seconds: attempt + 1); // 2 s, 3 s
+          _logLine('Esperando ${wait.inSeconds} s antes de '
+              'reintentar (intento ${attempt + 1} de 3)...');
+          _setState(NachimbongState.connecting);
+          await Future.delayed(wait);
+          final seen = await _scanForMac(device.remoteId.str);
+          if (!seen) {
+            _logLine('El lightstick no se anunció en el escaneo; '
+                'no se quema otro intento.');
+            break;
+          }
+        }
+      }
+      if (lastError != null) {
+        // Nunca mostrar la excepción cruda (FlutterBluePlusException
+        // | connect | android-code: 133...) al usuario.
+        _error = tr('connectFailed');
+        _logLine('Error: $_error (detalle: $lastError)');
+        _intentionalDisconnect = true;
+        await _cleanupConnection();
+        _setState(NachimbongState.error);
+      }
     } finally {
       _connecting = false;
     }
@@ -384,6 +419,33 @@ class NachimbongBle extends ChangeNotifier {
   /// único y el mismo handshake que la conexión normal.
   Future<void> connectByMac(String mac) {
     return connect(BluetoothDevice.fromId(mac));
+  }
+
+  /// true si el fallo fue de la fase de conexión GATT (133,
+  /// timeout, desconexión inmediata): esos se reintentan solos.
+  /// Fallos de verificación de color o handshake no se repiten
+  /// sin que el usuario lo pida.
+  bool _isConnectPhaseError(Object e) {
+    final text = e.toString();
+    return text.contains('133') ||
+        text.contains('ANDROID_SPECIFIC_ERROR') ||
+        text.contains('timed out') ||
+        text.contains('disconnected');
+  }
+
+  /// Cierra cualquier GATT a medias y limpia su caché (Android):
+  /// conectar encima de una conexión fantasma es la causa típica
+  /// del android-code 133.
+  Future<void> _resetGatt(BluetoothDevice device) async {
+    try {
+      await device.disconnect();
+    } catch (_) {}
+    try {
+      await device.clearGattCache();
+      _logLine('Caché GATT limpiada.');
+    } catch (e) {
+      _logLine('No se pudo limpiar la caché GATT: $e');
+    }
   }
 
   /// Conexión GATT completa + handshake + encendido. Se usa tanto en
@@ -680,19 +742,15 @@ class NachimbongBle extends ChangeNotifier {
       } catch (e) {
         _logLine('Intento $attempt de reconexión falló: '
             '${e.toString().replaceFirst('Exception: ', '')}');
-        // Cerrar cualquier GATT a medias antes del siguiente
-        // intento, para que no queme el intento con error 133.
-        try {
-          await device.disconnect();
-        } catch (_) {}
+        // Cerrar cualquier GATT a medias y limpiar su caché
+        // antes del siguiente intento, para que no queme el
+        // intento con error 133.
+        await _resetGatt(device);
       }
     }
     _reconnecting = false;
     if (!_intentionalDisconnect) {
-      _error = 'Se perdió la conexión y no se pudo reconectar. '
-          'Revisa que el interruptor físico del lightstick esté '
-          'prendido y que las baterías tengan carga, acércalo y '
-          'búscalo de nuevo.';
+      _error = tr('connectFailed');
       _logLine('Error: $_error');
       await _cleanupConnection();
       _setState(NachimbongState.error);
@@ -1247,6 +1305,8 @@ class NachimbongBle extends ChangeNotifier {
         opcode == 0xC6 ||
         opcode == 0xC8 ||
         opcode == 0xCA) {
+      final waiter = _diagWaiters.remove(opcode);
+      if (waiter != null && !waiter.isCompleted) waiter.complete(data);
       final payload = data.length > 3 ? data.sublist(3) : <int>[];
       final allZero = payload.every((b) => b == 0);
       _logLine('Diagnóstico RX '
@@ -1493,7 +1553,8 @@ class NachimbongBle extends ChangeNotifier {
   /// FF C8 00 FF, FF CA 00 FF). No escribe ningún dato: solo
   /// lee, para saber si el stick guarda datos de concierto o
   /// ceros. Las respuestas RX quedan completas en el registro.
-  Future<void> runSeatDiagnostic() async {
+  Future<List<({String code, bool responded, String detail})>>
+      runSeatDiagnostic() async {
     if (_state != NachimbongState.connected) {
       throw StateError('No conectado al lightstick.');
     }
@@ -1508,18 +1569,46 @@ class NachimbongBle extends ChangeNotifier {
         ? 'Diagnóstico: SÍ hay servicio Nordic UART 6E400001.'
         : 'Diagnóstico: no hay servicio Nordic UART 6E400001 '
             '(tipo Candybong) en este lightstick.');
-    _logLine('Diagnóstico: leyendo controlData de asiento '
-        '(solo lectura C3/C6/C8/CA)...');
+    // Solo lecturas documentadas en la app oficial descompilada
+    // (PlaceResultActivity: FF C3 00 FF, FF C6 00 FF,
+    // FF C8 00 FF, FF CA 00 FF). C5/C7/C9 son ESCRITURAS de
+    // datos de control de concierto: no se prueban, podrían
+    // dejar el stick en un estado de concierto.
+    _logLine('Diagnóstico: probando comandos de concierto de '
+        'solo lectura C3/C6/C8/CA...');
+    final results = <({String code, bool responded, String detail})>[];
     for (final opcode in [0xC3, 0xC6, 0xC8, 0xCA]) {
-      _logLine('Diagnóstico → pedir '
-          '${opcode.toRadixString(16).toUpperCase()}');
-      await _write([0xFF, opcode, 0x00, 0xFF]);
-      // Dar tiempo a que llegue la respuesta RX antes de la
-      // siguiente petición, para que el registro se lea en orden.
-      await Future.delayed(const Duration(milliseconds: 800));
+      final code = opcode.toRadixString(16).toUpperCase();
+      final waiter = Completer<List<int>>();
+      _diagWaiters[opcode] = waiter;
+      _logLine('Diagnóstico → TX FF $code 00 FF');
+      final acked = await _write([0xFF, opcode, 0x00, 0xFF]);
+      _logLine('Diagnóstico $code: escritura '
+          '${acked ? 'con ACK' : 'SIN ACK'}, esperando RX 2 s...');
+      final frame = await waiter.future.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => <int>[],
+      );
+      _diagWaiters.remove(opcode);
+      if (frame.isEmpty) {
+        _logLine('Diagnóstico $code: SIN RESPUESTA (timeout 2 s).');
+        results.add((code: code, responded: false, detail: 'timeout'));
+      } else {
+        final payload = frame.length > 3 ? frame.sublist(3) : <int>[];
+        final allZero = payload.every((b) => b == 0);
+        _logLine('Diagnóstico $code: RESPONDIÓ ${_hex(frame)} '
+            '(${allZero ? 'payload en ceros' : 'payload con datos'}).');
+        results.add((
+          code: code,
+          responded: true,
+          detail: allZero ? 'zeros' : _hex(frame),
+        ));
+      }
     }
-    _logLine('Diagnóstico: peticiones enviadas. Revisa las '
-        'respuestas RX C3/C6/C8/CA en este registro.');
+    final answered = results.where((r) => r.responded).length;
+    _logLine('Diagnóstico: terminó. Respondieron $answered de '
+        '${results.length} comandos de concierto.');
+    return results;
   }
 
   /// Reinicia el lightstick.
