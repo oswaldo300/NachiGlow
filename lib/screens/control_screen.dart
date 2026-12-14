@@ -89,7 +89,7 @@ class _ControlScreenState extends State<ControlScreen> {
   bool _celebrating = true;
   bool _reordering = false;
   Timer? _sleepTimer;
-  int? _sleepMinutes;
+  int? _sleepSeconds;
 
   NachimbongBle get ble => widget.ble;
 
@@ -198,11 +198,102 @@ class _ControlScreenState extends State<ControlScreen> {
     });
   }
 
-  void _setSleepTimer(int? minutes) {
+  String _sleepLabel(int seconds) => seconds < 60
+      ? tr('secondsShort').replaceAll('{n}', '$seconds')
+      : tr('minutesShort')
+          .replaceAll('{n}', '${(seconds / 60).ceil()}');
+
+  Future<void> _customSleepTimer() async {
+    final minCtl = TextEditingController();
+    final secCtl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('sleepTimer')),
+        content: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: minCtl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: tr('sleepMinutesField')),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: secCtl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: tr('sleepSecondsField')),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(tr('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(tr('save')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final total = (int.tryParse(minCtl.text.trim()) ?? 0) * 60 +
+        (int.tryParse(secCtl.text.trim()) ?? 0);
+    if (total > 0) _setSleepTimer(total);
+  }
+
+  Future<void> _editBatteryExpected() async {
+    final ctl = TextEditingController(
+        text: ble.assumedBatteryHours
+            .toStringAsFixed(ble.assumedBatteryHours % 1 == 0 ? 0 : 1));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('batteryExpectedTitle')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tr('batteryExpectedHint')),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              autofocus: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(tr('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(tr('save')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final hours = double.tryParse(ctl.text.trim().replaceAll(',', '.'));
+    if (hours != null && hours > 0) {
+      await ble.setAssumedBatteryHours(hours);
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _setSleepTimer(int? seconds) {
     _sleepTimer?.cancel();
-    setState(() => _sleepMinutes = minutes);
-    if (minutes == null) return;
-    _sleepTimer = Timer(Duration(minutes: minutes), () async {
+    setState(() => _sleepSeconds = seconds);
+    if (seconds == null) return;
+    _sleepTimer = Timer(Duration(seconds: seconds), () async {
       if (!mounted) return;
       await _engine.stop();
       try {
@@ -211,7 +302,7 @@ class _ControlScreenState extends State<ControlScreen> {
       if (mounted) {
         setState(() {
           _isOn = false;
-          _sleepMinutes = null;
+          _sleepSeconds = null;
         });
       }
     });
@@ -697,16 +788,26 @@ class _ControlScreenState extends State<ControlScreen> {
                             children: [
                               ChoiceChip(
                                 label: Text(tr('sleepOff')),
-                                selected: _sleepMinutes == null,
+                                selected: _sleepSeconds == null,
                                 onSelected: (_) => _setSleepTimer(null),
                               ),
                               for (final m in [10, 30, 60])
                                 ChoiceChip(
                                   label: Text(tr('minutesShort')
                                       .replaceAll('{n}', '$m')),
-                                  selected: _sleepMinutes == m,
-                                  onSelected: (_) => _setSleepTimer(m),
+                                  selected: _sleepSeconds == m * 60,
+                                  onSelected: (_) => _setSleepTimer(m * 60),
                                 ),
+                              ChoiceChip(
+                                label: Text(_sleepSeconds != null &&
+                                        ![600, 1800, 3600]
+                                            .contains(_sleepSeconds)
+                                    ? _sleepLabel(_sleepSeconds!)
+                                    : tr('sleepCustom')),
+                                selected: _sleepSeconds != null &&
+                                    ![600, 1800, 3600].contains(_sleepSeconds),
+                                onSelected: (_) => _customSleepTimer(),
+                              ),
                             ],
                           ),
                         ],
@@ -747,10 +848,18 @@ class _ControlScreenState extends State<ControlScreen> {
                             ],
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            tr('batteryNote'),
-                            style: const TextStyle(
-                                color: Colors.white54, fontSize: 12),
+                          GestureDetector(
+                            onLongPress: _editBatteryExpected,
+                            child: Text(
+                              tr('batteryNote').replaceAll(
+                                  '{h}',
+                                  ble.assumedBatteryHours.toStringAsFixed(
+                                      ble.assumedBatteryHours % 1 == 0
+                                          ? 0
+                                          : 1)),
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 12),
+                            ),
                           ),
                           if (ble.batteryEstimateLow) ...[
                             const SizedBox(height: 6),

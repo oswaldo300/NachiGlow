@@ -237,22 +237,21 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-  /// Degradado: funde entre colors[0] y colors[1] con onda triangular.
-  /// Periodo base 4 s a 1x.
+  /// Degradado: recorre EXACTAMENTE los colores elegidos abajo,
+  /// en orden, sin fundido. El fundido RGB pasaba por colores
+  /// intermedios que el stick redondea a otra clase real (en
+  /// vivo: verde,azul,rojo,rojo mostraba rojo,rojo,amarillo,
+  /// rojo,verde,amarillo). Sin fundido, cada selector sale tal
+  /// cual: un color cada ~1.5 s a 1x, del último al primero.
   void _tickGradient() {
     if (colors.length < 2) return;
-    // Recorre TODOS los colores elegidos abajo, en orden,
-    // fundiendo de uno al siguiente y del último al primero.
-    // (Antes solo fundía colors[0]<->colors[1] e ignoraba el
-    // resto de selectores.)
-    _phase += 0.1 * speed / 4.0; // 0.1 s por tick, 4 s por tramo
-    if (_phase >= colors.length) _phase -= colors.length;
-    final i = _phase.floor() % colors.length;
-    final t = _phase - _phase.floor();
-    final from = colors[i];
-    final to = colors[(i + 1) % colors.length];
-    final c = Color.lerp(from, to, t) ?? from;
-    _sendRgb(c);
+    final every = (15 / speed).round().clamp(3, 60);
+    _dwellTick++;
+    if (_dwellTick == 1) _sendRgb(colors[_customIndex % colors.length]);
+    if (_dwellTick >= every) {
+      _dwellTick = 0;
+      _customIndex = (_customIndex + 1) % colors.length;
+    }
   }
 
   /// Arcoíris: recorre los presets 1..27 en orden, un paso cada
@@ -400,12 +399,10 @@ class LightShowEngine extends ChangeNotifier {
     final ticksPerColor = (15 / speed).round().clamp(3, 60);
     _dwellTick++;
     final from = colors[_customIndex % colors.length];
-    final to = colors[(_customIndex + 1) % colors.length];
-    if (fade) {
-      final t = (_dwellTick / ticksPerColor).clamp(0.0, 1.0);
-      final c = Color.lerp(from, to, t) ?? from;
-      _sendRgb(c);
-    } else if (_dwellTick == 1) {
+    // Sin fundido RGB: los intermedios caen en otra clase real
+    // del stick y salen colores que nadie eligió. Salto exacto
+    // de selector en selector, en orden.
+    if (_dwellTick == 1) {
       _sendRgb(from);
     }
     if (_dwellTick >= ticksPerColor) {
@@ -493,7 +490,7 @@ class MusicReactive extends ChangeNotifier {
     isListening = true;
     notifyListeners();
     _ampSub = _recorder
-        .onAmplitudeChanged(const Duration(milliseconds: 100))
+        .onAmplitudeChanged(const Duration(milliseconds: 50))
         .listen(_onAmplitude);
   }
 
@@ -521,15 +518,15 @@ class MusicReactive extends ChangeNotifier {
     // amplitud no da espectro, así que el ataque rápido es el
     // mejor proxy del golpe sin capturar PCM crudo.
     _prevFast = _emaFast;
-    _emaFast = _emaFast * 0.45 + current * 0.55;
-    _ema = _ema * 0.94 + current * 0.06;
+    _emaFast = _emaFast * 0.35 + current * 0.65;
+    _ema = _ema * 0.97 + current * 0.03;
     final attack = _emaFast - _prevFast; // dB por muestra (100 ms)
     final overFloor = _emaFast - _ema;
     final now = DateTime.now();
-    final isBeat = attack > 2.2 &&
-        overFloor > 4.5 &&
-        current > -42 &&
-        now.difference(_lastBeat).inMilliseconds > 220;
+    final isBeat = attack > 1.4 &&
+        overFloor > 3.0 &&
+        current > -48 &&
+        now.difference(_lastBeat).inMilliseconds > 180;
     if (isBeat) {
       _lastBeat = now;
       _hue = (_hue + _beatHueStep) % 360;

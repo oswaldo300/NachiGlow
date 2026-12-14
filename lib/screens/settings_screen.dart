@@ -32,6 +32,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _languageLoading = false;
   Color? _revealColor;
   int _revealSeq = 0;
+  Offset? _revealCenter;
+  final GlobalKey _stackKey = GlobalKey();
 
   AppSettings get settings => widget.settings;
   NachimbongBle get ble => widget.ble;
@@ -115,6 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
+        key: _stackKey,
         children: [
           Positioned(
             top: -160,
@@ -239,7 +242,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             runSpacing: 10,
                             children: [
                               for (final accent in AppAccent.values)
-                                ChoiceChip(
+                                Listener(
+                                  onPointerDown: (event) {
+                                    final box = _stackKey.currentContext
+                                        ?.findRenderObject() as RenderBox?;
+                                    if (box != null) {
+                                      _revealCenter =
+                                          box.globalToLocal(event.position);
+                                    }
+                                  },
+                                  child: ChoiceChip(
                                   label: Text(accent == AppAccent.materialYou
                                       ? accent.label
                                       : tr(
@@ -284,6 +296,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       );
                                     }
                                   },
+                                  ),
                                 ),
                             ],
                           ),
@@ -342,14 +355,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _SettingsTile(
                             icon: Icons.upload_outlined,
                             title: tr('exportBackup'),
-                            subtitle: tr('backupHint'),
+                            subtitle: tr('exportHint'),
                             onTap: _exportBackup,
                           ),
                           const _SettingsDivider(),
                           _SettingsTile(
                             icon: Icons.download_outlined,
                             title: tr('importBackup'),
-                            subtitle: tr('backupHint'),
+                            subtitle: tr('importHint'),
                             onTap: _importBackup,
                           ),
                         ],
@@ -391,7 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     return CustomPaint(
                       painter: _ThemeRevealPainter(
                         color: _revealColor!,
-                        center: Offset(size.width / 2, size.height * 0.35),
+                        center: _revealCenter ??
+                            Offset(size.width / 2, size.height * 0.35),
                         radius: maxR * t,
                         opacity: 0.30 * (1 - t),
                       ),

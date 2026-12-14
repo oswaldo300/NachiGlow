@@ -489,11 +489,11 @@ const Map<String, List<String>> _strings = {
     '音楽モードではリズムを聞いて光を動かすためにマイク権限が必要です。アプリ設定で許可してください。'
   ],
   'batteryNote': [
-    'estimate by usage time, assuming ~6 h per set of batteries',
-    'estimación por tiempo de uso, suponiendo ~6 h por juego de pilas',
-    'estimativa por tempo de uso, supondo ~6 h por jogo de baterias',
-    '사용 시간 기준 추정치, 배터리 세트당 약 6시간 가정',
-    '使用時間による推定、電池1セット約6時間想定'
+    'estimate by usage time, assuming ~{h} h per set of batteries (hold to edit)',
+    'estimación por tiempo de uso, suponiendo ~{h} h por juego de pilas (mantén pulsado para editar)',
+    'estimativa por tempo de uso, supondo ~{h} h por jogo de baterias (segure para editar)',
+    '사용 시간 기준 추정치, 배터리 세트당 약 {h}시간 가정 (길게 눌러 편집)',
+    '使用時間による推定、電池1セット約{h}時間想定（長押しで編集）'
   ],
   'battery': [
     'Battery (estimate)',
@@ -666,6 +666,38 @@ const Map<String, List<String>> _strings = {
     '테마, 언어, 모드 순서, 저장된 라이트스틱, 배터리 사용량을 내보내거나 가져옵니다.',
     'テーマ、言語、モード順序、保存済みライトスティック、電池使用量を書き出し／読み込みします。'
   ],
+  'exportHint': [
+    'Create a copy of your theme, language, mode order and saved lightsticks.',
+    'Crea una copia de tu tema, idioma, orden de modos y lightsticks guardados.',
+    'Crie uma cópia do seu tema, idioma, ordem dos modos e lightsticks salvos.',
+    '테마, 언어, 모드 순서, 저장된 라이트스틱의 복사본을 만듭니다.',
+    'テーマ、言語、モード順序、保存済みライトスティックのコピーを作成します。'
+  ],
+  'importHint': [
+    'Import your theme, language, mode order and saved lightsticks from a previous copy.',
+    'Importa tu tema, idioma, orden de modos y lightsticks guardados de una copia anterior.',
+    'Importe seu tema, idioma, ordem dos modos e lightsticks salvos de uma cópia anterior.',
+    '이전 복사본에서 테마, 언어, 모드 순서, 저장된 라이트스틱을 가져옵니다.',
+    '以前のコピーからテーマ、言語、モード順序、保存済みライトスティックを読み込みます。'
+  ],
+  'sleepCustom': ['Custom', 'Personalizado', 'Personalizado', '사용자 지정', 'カスタム'],
+  'sleepMinutesField': ['Minutes', 'Minutos', 'Minutos', '분', '分'],
+  'sleepSecondsField': ['Seconds', 'Segundos', 'Segundos', '초', '秒'],
+  'secondsShort': ['{n} s', '{n} s', '{n} s', '{n}초', '{n}秒'],
+  'batteryExpectedTitle': [
+    'Expected battery life (hours)',
+    'Uso esperado de pilas (horas)',
+    'Uso esperado das baterias (horas)',
+    '예상 배터리 사용 시간(시간)',
+    '電池の想定使用時間（時間）'
+  ],
+  'batteryExpectedHint': [
+    'How many hours a fresh set of batteries lasts you. The estimate uses this number.',
+    'Cuántas horas te dura un juego de pilas nuevas. La estimación usa este número.',
+    'Quantas horas um jogo de baterias novas dura para você. A estimativa usa esse número.',
+    '새 배터리 세트가 몇 시간 가는지 입력하세요. 추정치에 사용됩니다.',
+    '新しい電池1セットが何時間持つか。推定にこの数字を使います。'
+  ],
   'exportBackup': [
     'Export backup',
     'Exportar copia',
@@ -703,11 +735,11 @@ const Map<String, List<String>> _strings = {
     '接続方法（ステップごと）'
   ],
   'helpConnectBody': [
-    '1. Put fresh batteries in the lightstick and turn it on with its button.\n2. Open NachiGlow and tap the V1 lightstick.\n3. Tap your lightstick when it appears.\n4. The lightstick lights up in one color: tap that same color on screen (color verification).\n5. Done: you enter with that color and can control it.',
-    '1. Pon pilas nuevas en el lightstick y préndelo con su botón.\n2. Abre NachiGlow y toca el lightstick V1.\n3. Toca tu lightstick cuando aparezca.\n4. El lightstick prende de un color: toca ese mismo color en pantalla (verificación de color).\n5. Listo: entras con ese color y ya lo controlas.',
-    '1. Coloque baterias novas no lightstick e ligue pelo botão.\n2. Abra o NachiGlow e toque no lightstick V1.\n3. Toque no seu lightstick quando aparecer.\n4. O lightstick acende em uma cor: toque a mesma cor na tela (verificação de cor).\n5. Pronto: você entra com essa cor e já controla.',
-    '1. 라이트스틱에 새 배터리를 넣고 버튼으로 켜세요.\n2. NachiGlow를 열고 V1 라이트스틱을 누르세요.\n3. 라이트스틱이 나타나면 누르세요.\n4. 라이트스틱이 한 가지 색으로 켜집니다: 화면에서 같은 색을 누르세요(색상 확인).\n5. 완료: 그 색상으로 들어가 제어할 수 있습니다.',
-    '1. ライトスティックに新しい電池を入れ、ボタンで電源を入れます。\n2. NachiGlowを開き、V1ライトスティックをタップします。\n3. 表示されたらライトスティックをタップします。\n4. ライトスティックが1色に光ります。画面で同じ色をタップしてください（色の確認）。\n5. 完了。その色で入って操作できます。'
+    '1. Put fresh batteries in the lightstick and turn it on with its button.\n2. Open NachiGlow and tap the lightstick when it appears.\n3. The lightstick lights up in one color: tap that same color on screen (color verification).\n4. Done: you enter with that color and can control it.',
+    '1. Pon pilas nuevas en el lightstick y préndelo con su botón.\n2. Abre NachiGlow y toca el lightstick cuando aparezca.\n3. El lightstick prende de un color: toca ese mismo color en pantalla (verificación de color).\n4. Listo: entras con ese color y ya lo controlas.',
+    '1. Coloque baterias novas no lightstick e ligue pelo botão.\n2. Abra o NachiGlow e toque no lightstick quando aparecer.\n3. O lightstick acende em uma cor: toque a mesma cor na tela (verificação de cor).\n4. Pronto: você entra com essa cor e já controla.',
+    '1. 라이트스틱에 새 배터리를 넣고 버튼으로 켜세요.\n2. NachiGlow를 열고 라이트스틱이 나타나면 누르세요.\n3. 라이트스틱이 한 가지 색으로 켜집니다: 화면에서 같은 색을 누르세요(색상 확인).\n4. 완료: 그 색상으로 들어가 제어할 수 있습니다.',
+    '1. ライトスティックに新しい電池を入れ、ボタンで電源を入れます。\n2. NachiGlowを開き、ライトスティックが表示されたらタップします。\n3. ライトスティックが1色に光ります。画面で同じ色をタップしてください（色の確認）。\n4. 完了。その色で入って操作できます。'
   ],
   'helpPairTitle': [
     'Do not pair it in phone Bluetooth settings',
@@ -745,11 +777,11 @@ const Map<String, List<String>> _strings = {
     '赤で固まったら？'
   ],
   'helpStuckBody': [
-    'If the lightstick stays solid red and does not change when you press its button, remove the batteries and put them back in to reset it. It has no power button to restart it. While reconnecting, the app shows this same hint under "Reconnecting".',
-    'Si el lightstick se queda en rojo fijo y no cambia al presionar su botón, quita las pilas y vuélvelas a poner para reiniciarlo. No tiene botón de apagado para reiniciar. Al reconectar, la app muestra este mismo aviso bajo "Reconectando".',
-    'Se o lightstick ficar vermelho fixo e não mudar ao apertar o botão, retire as baterias e coloque de novo para reiniciar. Ele não tem botão de desligar para reiniciar. Ao reconectar, o app mostra esse aviso sob "Reconectando".',
-    '라이트스틱이 빨간색으로 고정되고 버튼을 눌러도 바뀌지 않으면 배터리를 빼고 다시 넣어 재시작하세요. 재시작 전원 버튼이 없습니다. 재연결 중 앱이 "재연결 중" 아래에 같은 안내를 표시합니다.',
-    'ライトスティックが赤で固まり、ボタンを押しても変わらない場合は、電池を抜いて入れ直してリセットしてください。再起動用の電源ボタンはありません。再接続中は「再接続中」の下に同じ案内が表示されます。'
+    'If the lightstick stays solid red and does not change when you press its button, remove the batteries and put them back in to reset it. It has no power button to restart it. When reconnecting, if you went back to the home screen, tap your device again; if the connecting animation is still showing, please wait.',
+    'Si el lightstick se queda en rojo fijo y no cambia al presionar su botón, quita las pilas y vuélvelas a poner para reiniciarlo. No tiene botón de apagado para reiniciar. Al reconectar, si volviste a la pantalla de inicio vuelve a hacer click en tu dispositivo; si aún aparece la animación de conexión por favor espera.',
+    'Se o lightstick ficar vermelho fixo e não mudar ao apertar o botão, retire as baterias e coloque de novo para reiniciar. Ele não tem botão de desligar para reiniciar. Ao reconectar, se você voltou à tela inicial, toque no seu dispositivo de novo; se a animação de conexão ainda aparece, por favor espere.',
+    '라이트스틱이 빨간색으로 고정되고 버튼을 눌러도 바뀌지 않으면 배터리를 빼고 다시 넣어 재시작하세요. 재시작 전원 버튼이 없습니다. 재연결할 때 홈 화면으로 돌아갔다면 기기를 다시 누르세요. 연결 애니메이션이 아직 보이면 기다려 주세요.',
+    'ライトスティックが赤で固まり、ボタンを押しても変わらない場合は、電池を抜いて入れ直してリセットしてください。再起動用の電源ボタンはありません。再接続の際、ホーム画面に戻っていたらデバイスをもう一度タップしてください。接続アニメーションがまだ表示されている場合はお待ちください。'
   ],
   'helpColorsTitle': [
     'Only 4 real colors',
@@ -759,11 +791,11 @@ const Map<String, List<String>> _strings = {
     '実際の色は4色だけ'
   ],
   'helpColorsBody': [
-    'Connected over normal Bluetooth, this lightstick only produces 4 real colors: red, amber-yellow, green and blue. The orange in the official table lights green on this firmware, so NachiGlow uses the amber-yellow that actually lights. Intermediate wheel colors round to the nearest of the 4, and white is not possible while connected.',
-    'Conectado por Bluetooth normal, este lightstick solo produce 4 colores reales: rojo, amarillo ámbar, verde y azul. El naranja de la tabla oficial prende verde en este firmware, así que NachiGlow usa el amarillo ámbar que sí prende. Los colores intermedios del círculo se redondean al más cercano de los 4, y el blanco no es posible conectado.',
-    'Conectado por Bluetooth normal, este lightstick só produz 4 cores reais: vermelho, amarelo-âmbar, verde e azul. O laranja da tabela oficial acende verde neste firmware, então o NachiGlow usa o amarelo-âmbar que acende de verdade. Cores intermediárias arredondam para a mais próxima das 4, e branco não é possível conectado.',
-    '일반 블루투스 연결에서는 실제 색상이 빨강, 호박색 노랑, 초록, 파랑 4가지뿐입니다. 공식 표의 주황은 이 펌웨어에서 초록으로 켜지므로 NachiGlow는 실제로 켜지는 호박색 노랑을 사용합니다. 중간 색상은 가장 가까운 색으로 반올림되고, 연결 중 흰색은 불가능합니다.',
-    '通常のBluetooth接続では、実際の色は赤、アンバーイエロー、緑、青の4色だけです。公式表のオレンジはこのファームウェアでは緑に光るため、NachiGlowは実際に光るアンバーイエローを使います。中間色は最も近い4色に丸められ、接続中の白はできません。'
+    'Connected over normal Bluetooth, this lightstick only produces 4 real colors: red, yellow, green and blue.',
+    'Conectado por Bluetooth normal, este lightstick solo produce 4 colores reales: rojo, amarillo, verde y azul.',
+    'Conectado por Bluetooth normal, este lightstick só produz 4 cores reais: vermelho, amarelo, verde e azul.',
+    '일반 블루투스 연결에서는 실제 색상이 빨강, 노랑, 초록, 파랑 4가지뿐입니다.',
+    '通常のBluetooth接続では、実際の色は赤、黄、緑、青の4色だけです。'
   ],
   'helpErrorsTitle': [
     'Common errors',

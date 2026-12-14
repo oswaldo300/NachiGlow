@@ -186,9 +186,22 @@ class NachimbongBle extends ChangeNotifier {
   int? _batteryLevel;
   int? get batteryLevel => _batteryLevel;
 
-  /// Autonomía supuesta de un juego de pilas (3xAAA) con el LED
-  /// encendido: 6 horas. Es una estimación, no una medición.
-  static const int assumedBatterySeconds = 6 * 60 * 60;
+  /// Autonomía esperada de un juego de pilas (3xAAA) con el LED
+  /// encendido: 5 horas por defecto (en vivo se gastan rápido),
+  /// editable por el usuario con pulsación larga en la tarjeta
+  /// de batería y persistida. Es estimación, no medición.
+  double _assumedBatteryHours = 5;
+  double get assumedBatteryHours => _assumedBatteryHours;
+  int get assumedBatterySeconds => (_assumedBatteryHours * 3600).round();
+
+  Future<void> setAssumedBatteryHours(double hours) async {
+    _assumedBatteryHours = hours.clamp(0.5, 48).toDouble();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble('battery_expected_hours', _assumedBatteryHours);
+    } catch (_) {}
+    notifyListeners();
+  }
 
   /// Segundos acumulados conectado con LED encendido, persistidos
   /// por MAC en SharedPreferences.
@@ -216,12 +229,14 @@ class NachimbongBle extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       _batteryUsageSeconds = prefs.getInt(_batteryUsageKey(mac)) ?? 0;
+      _assumedBatteryHours =
+          prefs.getDouble('battery_expected_hours') ?? 5;
     } catch (_) {
       _batteryUsageSeconds = 0;
     }
     _logLine('Batería estimada: $batteryEstimatePercent% '
         '(${batteryUsageHours.toStringAsFixed(1)} h de uso acumulado, '
-        'suponiendo ~6 h por juego de pilas).');
+        'suponiendo ~${_assumedBatteryHours.toStringAsFixed(_assumedBatteryHours % 1 == 0 ? 0 : 1)} h por juego de pilas).');
     notifyListeners();
   }
 
@@ -1252,24 +1267,13 @@ class NachimbongBle extends ChangeNotifier {
   /// Preset de la tabla real más cercano a un RGB, por distancia
   /// ponderada (el ojo pesa más el verde que el rojo y el azul).
   static int nearestPreset(int r, int g, int b) {
-    var best = 0;
-    var bestDistance = double.infinity;
-    for (final preset in presets) {
-      final dr = r - ((preset.argb >> 16) & 0xFF);
-      final dg = g - ((preset.argb >> 8) & 0xFF);
-      final db = b - (preset.argb & 0xFF);
-      final distance = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = preset.preset;
-      }
-    }
-    // El preset 2 (naranja en la tabla oficial) prende verde en
-    // este firmware (clase preset % 4 = 2, la del verde); el
-    // naranja real es la clase 3. Todo RGB que caiga en el 2
-    // (rueda, degradado, dos colores, música, terapia) sale
-    // como preset 3 para que se vea naranja.
-    return best == 2 ? 3 : best;
+    // SOLO los 4 colores reales (1 rojo, 3 amarillo, 10 verde,
+    // 20 azul). Antes se buscaba en la tabla oficial de 28 y el
+    // amarillo de la UI (0xFFFFB300) caía en el preset 4, cuya
+    // clase preset % 4 = 0 es la AZUL: por eso rojo+amarillo
+    // mostraba rojo+azul y amarillo+verde mostraba azul+verde
+    // en vivo. Con solo reales, cada color sale exacto.
+    return nearestRealColor(r, g, b).preset;
   }
 
   void _scheduleColorFlush() {
