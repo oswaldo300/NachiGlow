@@ -840,8 +840,11 @@ class NachimbongBle extends ChangeNotifier {
     //   re-registrar en vez de dejar al usuario atorado.
     final stored = await _storedPinForCurrentDevice();
     final stickHasPin = pin1 != 0 || pin2 != 0;
-    if (!forceVerification && stickHasPin && stored != null &&
-        stored.$1 == pin1 && stored.$2 == pin2) {
+    if (!forceVerification &&
+        stickHasPin &&
+        stored != null &&
+        stored.$1 == pin1 &&
+        stored.$2 == pin2) {
       await Future.delayed(const Duration(seconds: 1));
       _logLine('→ AD: confirmar PIN guardado (coincide con el stick)');
       await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
@@ -1121,53 +1124,40 @@ class NachimbongBle extends ChangeNotifier {
     }
   }
 
-  /// Modo nativo autónomo A4: manda el efecto de fábrica
-  /// (1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow) y
-  /// desconecta a propósito, dejando el efecto corriendo en el
-  /// firmware del lightstick sin depender de la conexión.
-  /// Experimental: en pruebas anteriores las A4 envenenaron la
-  /// sesión (el stick dejó de responder a comandos siguientes),
-  /// pero aquí ya no se manda nada después, que es justo el uso
-  /// que falta probar. No dispara auto-reconexión.
+  /// Efecto nativo A4 (1 Party, 2 Therapy, 4 Candle,
+  /// 5 Two Color, 6 Rainbow), tal como la app oficial:
+  /// doParty/doTherapy/... mandan SOLO la trama A4 con la
+  /// conexión viva, sin encender antes ni desconectar
+  /// después (MainActivity descompilado). Nuestra versión
+  /// anterior encendía con preset variante 02, esperaba y
+  /// desconectaba: en vivo el efecto nunca cargaba y solo
+  /// se perdía la conexión. Además el heartbeat de preset
+  /// podía pisar el A4 antes de soltar. Ahora: se apaga el
+  /// heartbeat, se manda el A4 solo y la sesión sigue
+  /// viva; elegir un color después regresa al control
+  /// normal. Experimental: en este stick el A4 puede no
+  /// cargar el efecto, y así se dice en la UI.
   Future<void> startAutonomousMode(int mode, String name) async {
     if (_state != NachimbongState.connected) {
       throw StateError('No conectado al lightstick.');
     }
-    // El efecto nativo necesita el LED encendido primero: en
-    // vivo (14 dic 2026) mandar A4 y desconectar dejaba el
-    // color anterior, el efecto no cargaba. Se enciende con
-    // el preset actual y se espera su ACK antes del A4.
-    _logLine('→ Modo autónomo A4 (experimental): $name. '
-        'Encendiendo el LED antes de mandar el efecto...');
-    final litAck = await powerOn();
-    if (!litAck) {
-      _logLine('Modo autónomo: el encendido previo quedó SIN '
-          'ACK; no se manda el A4 ni se desconecta.');
-      throw Exception('El lightstick no respondió al encendido; '
-          'modo autónomo cancelado sin desconectar.');
-    }
-    await Future.delayed(const Duration(milliseconds: 400));
-    _logLine('→ Modo autónomo A4: $name (FF A4 01 $mode FF). '
-        'Esperando ACK antes de desconectar...');
+    _logLine('→ Efecto nativo A4 (experimental): $name '
+        '(FF A4 01 $mode FF), secuencia oficial sin '
+        'desconectar. Heartbeat apagado para no pisarlo.');
+    _fixedPresetMode = false;
+    _stopKeepAlive();
     final acked = await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
     if (!acked) {
-      _logLine('Modo autónomo: el A4 quedó SIN ACK; NO se '
-          'desconecta, la sesión sigue viva con el color fijo.');
+      _logLine('Efecto nativo: el A4 quedó SIN ACK; la '
+          'sesión sigue viva, elige un color para seguir.');
       throw Exception('El lightstick no confirmó el efecto '
-          'autónomo; sigues conectado.');
+          'nativo; sigues conectado.');
     }
-    _logLine('Modo autónomo: A4 confirmado (ACK). '
-        'Desconectando a propósito; el efecto queda en el '
-        'lightstick.');
-    // Darle un respiro para que arranque el efecto antes de soltar.
-    await Future.delayed(const Duration(milliseconds: 1500));
-    _intentionalDisconnect = true;
-    _reconnecting = false;
-    _stopKeepAlive();
-    await _cleanupConnection();
-    _setState(NachimbongState.disconnected);
-    _logLine('Desconectado a propósito (modo autónomo $name). '
-        'Sin auto-reconexión.');
+    _ledOn = true;
+    _logLine('Efecto nativo: A4 confirmado (ACK). Sigues '
+        'conectado; si el efecto no se ve en el lightstick, '
+        'este firmware no lo carga y no es la conexión.');
+    notifyListeners();
   }
 
   Future<void> disconnect() async {
@@ -1496,7 +1486,6 @@ class NachimbongBle extends ChangeNotifier {
     await _write([0xFF, 0xA3, 0x01, _lastBrightness, 0xFF]);
   }
 
-
   /// Diagnóstico de solo lectura del controlData de asiento
   /// (concierto): pide C3 (asiento), C6, C8 y CA (interactive
   /// data) con las tramas exactas de la app oficial
@@ -1513,8 +1502,8 @@ class NachimbongBle extends ChangeNotifier {
     for (final line in _gattMap) {
       _logLine(line);
     }
-    final hasNordicUart = _gattMap.any(
-        (l) => l.toLowerCase().contains('6e400001'));
+    final hasNordicUart =
+        _gattMap.any((l) => l.toLowerCase().contains('6e400001'));
     _logLine(hasNordicUart
         ? 'Diagnóstico: SÍ hay servicio Nordic UART 6E400001.'
         : 'Diagnóstico: no hay servicio Nordic UART 6E400001 '
@@ -1564,15 +1553,14 @@ class NachimbongBle extends ChangeNotifier {
       }
       _writeQueue.removeWhere((q) => q.coalesceColor);
     }
-    final item = _QueuedWrite(bytes,
-        heartbeat: heartbeat, coalesceColor: coalesceColor);
+    final item =
+        _QueuedWrite(bytes, heartbeat: heartbeat, coalesceColor: coalesceColor);
     if (heartbeat) {
       _writeQueue.add(item);
     } else {
       // Antes que cualquier heartbeat encolado, detrás de los
       // demás comandos del usuario/control ya en espera.
-      final firstHeartbeat =
-          _writeQueue.indexWhere((q) => q.heartbeat);
+      final firstHeartbeat = _writeQueue.indexWhere((q) => q.heartbeat);
       if (firstHeartbeat < 0) {
         _writeQueue.add(item);
       } else {
@@ -1666,10 +1654,8 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('→ A5 preset $preset variante 02+01');
       await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
     }
-    final acked = await _write(
-        [0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
-        heartbeat: heartbeat,
-        coalesceColor: coalesce);
+    final acked = await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
+        heartbeat: heartbeat, coalesceColor: coalesce);
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
     _presetAckCounts[preset] = acked
         ? (ack: counts.ack + 1, sinAck: counts.sinAck)
@@ -1682,7 +1668,6 @@ class NachimbongBle extends ChangeNotifier {
     }
     return acked;
   }
-
 
   /// UUID corto para el registro: 000092a4-... -> 92a4.
   String _shortUuid(Guid uuid) {
@@ -1720,7 +1705,6 @@ class NachimbongBle extends ChangeNotifier {
     super.dispose();
   }
 }
-
 
 /// Una trama en espera en la cola de escrituras BLE.
 class _QueuedWrite {

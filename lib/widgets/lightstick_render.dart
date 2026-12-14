@@ -24,29 +24,39 @@ class LightstickRender extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.3),
-          radius: 1.1,
-          colors: [
-            Color.lerp(kCrimson, Colors.black, lit ? 0.78 : 0.9)!,
-            const Color(0xFF0B0B0E),
-            Colors.black,
-          ],
-          stops: const [0.0, 0.55, 1.0],
+    // Sin recuadro ni fondo: solo la foto flotando sobre el
+    // negro de la pantalla, estilo app de audífonos, con un
+    // resplandor suave detrás del orbe.
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        if (lit)
+          Container(
+            width: 190,
+            height: 190,
+            margin: const EdgeInsets.only(bottom: 150),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: kCrimson.withOpacity(0.28),
+                  blurRadius: 70,
+                  spreadRadius: 18,
+                ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Image.memory(
+            version == 2 ? _v2Bytes : _v1Bytes,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            // Apagado: foto atenuada, sin resplandor.
+            opacity: AlwaysStoppedAnimation(lit ? 1.0 : 0.55),
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Image.memory(
-          version == 2 ? _v2Bytes : _v1Bytes,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.high,
-          // Apagado: foto atenuada, sin resplandor.
-          opacity: AlwaysStoppedAnimation(lit ? 1.0 : 0.55),
-        ),
-      ),
+      ],
     );
   }
 }

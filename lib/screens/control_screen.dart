@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../app_settings.dart';
+import '../l10n.dart';
 import '../ble/light_modes.dart';
 import '../ble/nachimbong_ble.dart';
 
@@ -61,6 +62,10 @@ class _ControlScreenState extends State<ControlScreen> {
     Color(NachimbongBle.realColors[0].argb), // rojo
     Color(NachimbongBle.realColors[3].argb), // azul
   ];
+
+  /// Mientras el dedo arrastra la rueda, la página no
+  /// desplaza: la rueda absorbe el gesto completo.
+  bool _ringDragging = false;
 
   NachimbongBle get ble => widget.ble;
 
@@ -175,6 +180,7 @@ class _ControlScreenState extends State<ControlScreen> {
       backgroundColor: Colors.black,
       body: SafeArea(
         child: SingleChildScrollView(
+          physics: _ringDragging ? const NeverScrollableScrollPhysics() : null,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -199,7 +205,7 @@ class _ControlScreenState extends State<ControlScreen> {
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 300),
                   child: Text(
-                    _isOn ? 'Encendido' : 'Apagado',
+                    _isOn ? tr('on') : tr('off'),
                     key: ValueKey(_isOn),
                     style: TextStyle(
                       fontSize: 15,
@@ -211,7 +217,7 @@ class _ControlScreenState extends State<ControlScreen> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _SectionTitle('Color'),
+              _SectionTitle(tr('color')),
               const SizedBox(height: 4),
               const Text(
                 'Colores disponibles del lightstick: en este '
@@ -223,6 +229,11 @@ class _ControlScreenState extends State<ControlScreen> {
                 child: Column(
                   children: [
                     _ColorRing(
+                      onDragChanged: (dragging) {
+                        if (_ringDragging != dragging) {
+                          setState(() => _ringDragging = dragging);
+                        }
+                      },
                       selected: _selectedPreset,
                       duo: _duo,
                       onPick: (choice) {
@@ -262,7 +273,7 @@ class _ControlScreenState extends State<ControlScreen> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _SectionTitle('Modos'),
+              _SectionTitle(tr('modes')),
               const SizedBox(height: 10),
               _GlassCard(
                 child: Column(
@@ -270,7 +281,7 @@ class _ControlScreenState extends State<ControlScreen> {
                   children: [
                     _EffectRow(
                       pill: _Pill(
-                        label: 'Fijo',
+                        label: tr('fixed'),
                         icon: Icons.circle,
                         selected: showMode == LightMode.fixed,
                         onTap: _busyAction != null
@@ -288,18 +299,20 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.strobe),
                       ),
-                      description: 'Destellos regulares y rápidos del color elegido.',
+                      description:
+                          'Destellos regulares y rápidos del color elegido.',
                     ),
                     _EffectRow(
                       pill: _Pill(
-                        label: 'Respiración',
+                        label: tr('breathing'),
                         icon: Icons.air,
                         selected: showMode == LightMode.breathing,
                         onTap: _busyAction != null
                             ? null
                             : () => _startShow(LightMode.breathing),
                       ),
-                      description: 'Dimming: pulsa el color elegido, como respiración.',
+                      description:
+                          'Dimming: pulsa el color elegido, como respiración.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -325,25 +338,27 @@ class _ControlScreenState extends State<ControlScreen> {
                     ),
                     _EffectRow(
                       pill: _Pill(
-                        label: 'Rotaciones',
+                        label: tr('rotations'),
                         icon: Icons.rotate_right,
                         selected: showMode == LightMode.rotations,
                         onTap: _busyAction != null
                             ? null
                             : () => _startShow(LightMode.rotations),
                       ),
-                      description: 'Gira por los 4 colores, más rápido que Rainbow.',
+                      description:
+                          'Gira por los 4 colores, más rápido que Rainbow.',
                     ),
                     _EffectRow(
                       pill: _Pill(
-                        label: 'Degradado',
+                        label: tr('gradient'),
                         icon: Icons.blur_linear,
                         selected: showMode == LightMode.gradient,
                         onTap: _busyAction != null
                             ? null
                             : () => _startShow(LightMode.gradient),
                       ),
-                      description: 'Secuencia de hasta 4 colores que tú eliges, en orden (sin fundido: solo salta).',
+                      description:
+                          'Secuencia de hasta 4 colores que tú eliges, en orden (sin fundido: solo salta).',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -354,7 +369,8 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.therapy),
                       ),
-                      description: 'Cambia lento entre los colores, para relajarse.',
+                      description:
+                          'Cambia lento entre los colores, para relajarse.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -365,7 +381,8 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.candle),
                       ),
-                      description: 'Vela: naranja encendido largo con apagones cortos e irregulares.',
+                      description:
+                          'Vela: naranja encendido largo con apagones cortos e irregulares.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -376,11 +393,12 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.twoColor),
                       ),
-                      description: 'Alterna entre exactamente dos colores, ida y vuelta.',
+                      description:
+                          'Alterna entre exactamente dos colores, ida y vuelta.',
                     ),
                     _EffectRow(
                       pill: _Pill(
-                        label: 'Música',
+                        label: tr('music'),
                         icon: Icons.music_note,
                         selected: showMode == LightMode.music,
                         onTap: _busyAction != null
@@ -390,189 +408,189 @@ class _ControlScreenState extends State<ControlScreen> {
                       description: 'Reacciona al ritmo con el micrófono.',
                       last: true,
                     ),
-                  // Selectores siempre visibles: se eligen ANTES
-                  // de arrancar el efecto.
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Degradado / Secuencia: hasta 4 colores '
-                    '(toca para cambiar, el quinto toque apaga '
-                    'la posición)',
-                    style: TextStyle(color: Colors.white54, fontSize: 13),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      for (var i = 0; i < 4; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12),
-                          child: _SequenceDot(
-                            color: _sequenceColors[i],
-                            onTap: () {
-                              setState(() {
-                                _sequenceColors[i] =
-                                    _nextSequenceColor(_sequenceColors[i]);
-                                _engine.sequenceColors =
-                                    List.of(_sequenceColors);
-                              });
-                              final c = _sequenceColors[i];
-                              ble.logEffect('Secuencia ${i + 1}: '
-                                  '${c == null ? 'apagada' : NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name}');
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Two Color: exactamente 2 colores',
-                    style: TextStyle(color: Colors.white54, fontSize: 13),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      for (var i = 0; i < 2; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12),
-                          child: _GlossyDot(
-                            color: _twoColors[i],
-                            size: 46,
-                            selected: true,
-                            onTap: () {
-                              final current = NachimbongBle.nearestRealColor(
-                                  _twoColors[i].red,
-                                  _twoColors[i].green,
-                                  _twoColors[i].blue);
-                              final idx =
-                                  NachimbongBle.realColors.indexOf(current);
-                              final next = NachimbongBle.realColors[
-                                  (idx + 1) %
-                                      NachimbongBle.realColors.length];
-                              setState(() {
-                                _twoColors[i] = Color(next.argb);
-                                _engine.twoColors = List.of(_twoColors);
-                              });
-                              ble.logEffect(
-                                  'Two Color ${i + 1}: ${next.name}');
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (showMode != null && showMode != LightMode.fixed) ...[
-                    const SizedBox(height: 14),
+                    // Selectores siempre visibles: se eligen ANTES
+                    // de arrancar el efecto.
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Degradado / Secuencia: hasta 4 colores '
+                      '(toca para cambiar, el quinto toque apaga '
+                      'la posición)',
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
-                        const Text('Velocidad'),
-                        Expanded(
-                          child: _RedSlider(
-                            value: _speed,
-                            min: 0.5,
-                            max: 3.0,
-                            divisions: 5,
-                            label: '${_speed.toStringAsFixed(1)}x',
-                            onChanged: (v) {
-                              setState(() => _speed = v);
-                              _engine.speed = v;
-                            },
-                          ),
-                        ),
-                        SizedBox(
-                          width: 42,
-                          child: Text(
-                            '${_speed.toStringAsFixed(1)}x',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (showMode == LightMode.music) ...[
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: _red.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: _red.withOpacity(0.35)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: _red,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _engine.music.isListening
-                                      ? 'Escuchando... la luz baila con la música'
-                                      : 'El micrófono está apagado',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          ListenableBuilder(
-                            listenable: _engine.music,
-                            builder: (context, _) => ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
-                              child: LinearProgressIndicator(
-                                value: _engine.music.level,
-                                minHeight: 8,
-                                color: _red,
-                                backgroundColor: Colors.white12,
-                              ),
+                        for (var i = 0; i < 4; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: _SequenceDot(
+                              color: _sequenceColors[i],
+                              onTap: () {
+                                setState(() {
+                                  _sequenceColors[i] =
+                                      _nextSequenceColor(_sequenceColors[i]);
+                                  _engine.sequenceColors =
+                                      List.of(_sequenceColors);
+                                });
+                                final c = _sequenceColors[i];
+                                ble.logEffect('Secuencia ${i + 1}: '
+                                    '${c == null ? 'apagada' : NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name}');
+                              },
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'El micrófono capta la música del altavoz y '
-                            'el sonido del concierto. Cada golpe cambia '
-                            'de color y el brillo sigue el volumen.',
-                            style: TextStyle(
-                                color: Colors.white54, fontSize: 12),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Two Color: exactamente 2 colores',
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (var i = 0; i < 2; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: _GlossyDot(
+                              color: _twoColors[i],
+                              size: 46,
+                              selected: true,
+                              onTap: () {
+                                final current = NachimbongBle.nearestRealColor(
+                                    _twoColors[i].red,
+                                    _twoColors[i].green,
+                                    _twoColors[i].blue);
+                                final idx =
+                                    NachimbongBle.realColors.indexOf(current);
+                                final next = NachimbongBle.realColors[
+                                    (idx + 1) %
+                                        NachimbongBle.realColors.length];
+                                setState(() {
+                                  _twoColors[i] = Color(next.argb);
+                                  _engine.twoColors = List.of(_twoColors);
+                                });
+                                ble.logEffect(
+                                    'Two Color ${i + 1}: ${next.name}');
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (showMode != null && showMode != LightMode.fixed) ...[
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Text(tr('speed')),
+                          Expanded(
+                            child: _RedSlider(
+                              value: _speed,
+                              min: 0.5,
+                              max: 3.0,
+                              divisions: 5,
+                              label: '${_speed.toStringAsFixed(1)}x',
+                              onChanged: (v) {
+                                setState(() => _speed = v);
+                                _engine.speed = v;
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: 42,
+                            child: Text(
+                              '${_speed.toStringAsFixed(1)}x',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                  if (showRunning) ...[
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: () => _run('parar', () => _engine.stop()),
-                      icon: const Icon(Icons.stop),
-                      label: const Text('Parar show'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _redLight,
-                        side: BorderSide(color: _red.withOpacity(0.6)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
+                    ],
+                    if (showMode == LightMode.music) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _red.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: _red.withOpacity(0.35)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: _red,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _engine.music.isListening
+                                        ? 'Escuchando... la luz baila con la música'
+                                        : 'El micrófono está apagado',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            ListenableBuilder(
+                              listenable: _engine.music,
+                              builder: (context, _) => ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: _engine.music.level,
+                                  minHeight: 8,
+                                  color: _red,
+                                  backgroundColor: Colors.white12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'El micrófono capta la música del altavoz y '
+                              'el sonido del concierto. Cada golpe cambia '
+                              'de color y el brillo sigue el volumen.',
+                              style: TextStyle(
+                                  color: Colors.white54, fontSize: 12),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
-
+                    ],
+                    if (showRunning) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: () => _run('parar', () => _engine.stop()),
+                        icon: const Icon(Icons.stop),
+                        label: Text(tr('stopShow')),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _redLight,
+                          side: BorderSide(color: _red.withOpacity(0.6)),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(height: 22),
               _CollapsibleSection(
-                title: 'Modos sin conexión (autónomos)',
-                subtitle: 'Experimental: enciende el LED, manda el '
-                    'efecto nativo y solo desconecta si el '
-                    'lightstick lo confirma. Si no confirma, '
-                    'sigues conectado.',
+                title: tr('nativeFx'),
+                subtitle: 'Experimental: manda el efecto de '
+                    'fábrica tal como la app oficial, sin '
+                    'desconectar. En este modelo puede no '
+                    'cargar; si no se ve, elige un color para '
+                    'volver al control normal.',
                 child: Column(
                   children: [
                     _EffectRow(
@@ -606,7 +624,8 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startAutonomous(4, 'Candle'),
                       ),
-                      description: 'Efecto nativo del firmware (puede verse como fiesta de colores).',
+                      description:
+                          'Efecto nativo del firmware (puede verse como fiesta de colores).',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -645,8 +664,8 @@ class _ControlScreenState extends State<ControlScreen> {
                     Expanded(
                       child: Text(
                         ble.batteryLevel == null
-                            ? 'Batería (beta): —'
-                            : 'Batería (beta): ${ble.batteryLevel}% · '
+                            ? '${tr('battery')}: —'
+                            : '${tr('battery')}: ${ble.batteryLevel}% · '
                                 'puede no indicar la carga '
                                 'correctamente',
                         style: const TextStyle(fontWeight: FontWeight.w600),
@@ -659,23 +678,10 @@ class _ControlScreenState extends State<ControlScreen> {
               TextButton.icon(
                 onPressed: () => setState(() => _showLog = !_showLog),
                 icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
-                label: Text(_showLog ? 'Ocultar registro' : 'Ver registro BLE'),
+                label: Text(_showLog ? tr('hideLog') : tr('showLog')),
                 style: TextButton.styleFrom(foregroundColor: _redLight),
               ),
               if (_showLog) _LogCard(log: ble.log, onClear: ble.clearLog),
-              TextButton.icon(
-                onPressed: () async {
-                  setState(() => _showLog = true);
-                  try {
-                    await ble.runSeatDiagnostic();
-                  } catch (e) {
-                    ble.logEffect('Diagnóstico no corrió: $e');
-                  }
-                },
-                icon: const Icon(Icons.fact_check_outlined),
-                label: const Text('Diagnóstico de asiento (solo lectura)'),
-                style: TextButton.styleFrom(foregroundColor: _redLight),
-              ),
             ],
           ),
         ),
@@ -719,8 +725,7 @@ class _Header extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.bluetooth_connected,
-                        size: 15, color: _redLight),
+                    Icon(Icons.bluetooth_connected, size: 15, color: _redLight),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
@@ -744,7 +749,7 @@ class _Header extends StatelessWidget {
           ),
           child: IconButton(
             icon: const Icon(Icons.bluetooth_disabled),
-            tooltip: 'Desconectar',
+            tooltip: tr('disconnect'),
             onPressed: onDisconnect,
           ),
         ),
@@ -1146,21 +1151,21 @@ class _LogCardState extends State<_LogCard> {
             children: [
               IconButton(
                 icon: const Icon(Icons.copy, size: 20),
-                tooltip: 'Copiar registro BLE',
+                tooltip: tr('copyLog'),
                 onPressed: () async {
                   await Clipboard.setData(
                     ClipboardData(text: widget.log.join('\n')),
                   );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Registro BLE copiado')),
+                      SnackBar(content: Text(tr('logCopied'))),
                     );
                   }
                 },
               ),
               IconButton(
                 icon: const Icon(Icons.delete_outline, size: 20),
-                tooltip: 'Borrar registro',
+                tooltip: tr('deleteLog'),
                 onPressed: widget.onClear,
               ),
             ],
@@ -1168,7 +1173,7 @@ class _LogCardState extends State<_LogCard> {
           SizedBox(
             height: 220,
             child: widget.log.isEmpty
-                ? const Text('Sin mensajes todavía.',
+                ? Text(tr('noMessages'),
                     style: TextStyle(color: Colors.white54))
                 : ListView.builder(
                     controller: _scroll,
@@ -1193,8 +1198,8 @@ class _LogCardState extends State<_LogCard> {
 /// 4 colores reales y luego apagado (null).
 Color? _nextSequenceColor(Color? current) {
   if (current == null) return Color(NachimbongBle.realColors[0].argb);
-  final real = NachimbongBle.nearestRealColor(
-      current.red, current.green, current.blue);
+  final real =
+      NachimbongBle.nearestRealColor(current.red, current.green, current.blue);
   final idx = NachimbongBle.realColors.indexOf(real);
   if (idx >= NachimbongBle.realColors.length - 1) return null;
   return Color(NachimbongBle.realColors[idx + 1].argb);
@@ -1238,12 +1243,14 @@ class _SequenceDot extends StatelessWidget {
 /// dos vecinos (4 dúos posibles).
 class _ColorRing extends StatefulWidget {
   const _ColorRing({
+    required this.onDragChanged,
     required this.selected,
     required this.duo,
     required this.onPick,
     required this.onDuo,
   });
 
+  final ValueChanged<bool> onDragChanged;
   final int? selected;
   final (ColorChoice, ColorChoice)? duo;
   final void Function(ColorChoice choice) onPick;
@@ -1316,17 +1323,26 @@ class _ColorRingState extends State<_ColorRing> {
     final duo = widget.duo;
     final label = duo != null
         ? '${duo.$1.name} + ${duo.$2.name}'
-        : (current?.name ?? 'Desliza o toca');
+        : (current?.name ?? tr('swipeTap'));
     // Listener (no GestureDetector): el arrastre continuo no
     // compite en la arena de gestos con el scroll de la
     // pantalla, así el indicador sigue el dedo en tiempo
     // real alrededor de todo el aro.
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (d) => _updateAngle(d.localPosition),
+      onPointerDown: (d) {
+        widget.onDragChanged(true);
+        _updateAngle(d.localPosition);
+      },
       onPointerMove: (d) => _updateAngle(d.localPosition),
-      onPointerUp: (_) => _commit(),
-      onPointerCancel: (_) => _commit(),
+      onPointerUp: (_) {
+        widget.onDragChanged(false);
+        _commit();
+      },
+      onPointerCancel: (_) {
+        widget.onDragChanged(false);
+        _commit();
+      },
       child: SizedBox(
         width: _size,
         height: _size,
@@ -1362,8 +1378,8 @@ class _ColorRingState extends State<_ColorRing> {
                   ),
                 ),
                 if (duo != null)
-                  const Text(
-                    'modo dúo',
+                  Text(
+                    tr('duoMode'),
                     style: TextStyle(fontSize: 11, color: Colors.white54),
                   ),
               ],
@@ -1464,8 +1480,7 @@ class _ColorRingPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..color = Colors.white.withOpacity(0.85);
       canvas.drawArc(
-        Rect.fromCircle(
-            center: center, radius: radius + (stroke + 10) / 2),
+        Rect.fromCircle(center: center, radius: radius + (stroke + 10) / 2),
         -math.pi / 2 + i * sweep + 0.05,
         sweep - 0.10,
         false,

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n.dart';
+
 /// Rojo carmesí del Nachimbong: el acento por defecto.
 /// Son variables (no const) porque siguen en vivo al acento
 /// elegido en Configuraciones: AppSettings las actualiza al
@@ -31,6 +33,9 @@ class AppSettings extends ChangeNotifier {
   AppAccent _accent = AppAccent.crimson;
   AppAccent get accent => _accent;
 
+  AppLanguage _language = AppLanguage.en;
+  AppLanguage get language => _language;
+
   bool _shareDiagnostics = false;
   bool get shareDiagnostics => _shareDiagnostics;
 
@@ -44,6 +49,7 @@ class AppSettings extends ChangeNotifier {
 
   static const _accentKey = 'app_accent';
   static const _diagKey = 'share_diagnostics';
+  static const _languageKey = 'app_language';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -52,6 +58,11 @@ class AppSettings extends ChangeNotifier {
       if (a.name == name) _accent = a;
     }
     _shareDiagnostics = prefs.getBool(_diagKey) ?? false;
+    final lang = prefs.getString(_languageKey);
+    for (final l in AppLanguage.values) {
+      if (l.name == lang) _language = l;
+    }
+    currentLanguage = _language;
     try {
       const channel = MethodChannel('nachiglow/dynamic_color');
       final argb = await channel.invokeMethod<int>('getAccent');
@@ -93,6 +104,16 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_accentKey, accent.name);
+  }
+
+  /// Cambia el idioma, lo aplica en vivo y lo guarda:
+  /// queda fijo hasta que el usuario lo cambie otra vez.
+  Future<void> setLanguage(AppLanguage language) async {
+    _language = language;
+    currentLanguage = language;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languageKey, language.name);
   }
 
   Future<void> setShareDiagnostics(bool value) async {
@@ -145,9 +166,8 @@ class AppSettings extends ChangeNotifier {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? seed
-              : Colors.white54,
+          (states) =>
+              states.contains(WidgetState.selected) ? seed : Colors.white54,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)

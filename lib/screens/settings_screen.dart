@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_settings.dart';
+import '../l10n.dart';
 import '../ble/nachimbong_ble.dart';
 
 /// Configuraciones: tema de la app, reporte de errores con el
@@ -32,36 +33,12 @@ class SettingsScreen extends StatelessWidget {
     return text;
   }
 
-  Future<void> _reportOnGitHub(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: _logText));
-    final body = Uri.encodeComponent(
-      'Describe el problema:\n\n\n---\n'
-      'Últimas líneas del registro BLE '
-      '(el registro completo quedó copiado en tu portapapeles, '
-      'pégalo aquí si te lo piden):\n```\n$_logExcerpt\n```',
-    );
-    final url = Uri.parse(
-      'https://github.com/oswaldo300/NachiGlow/issues/new'
-      '?title=${Uri.encodeComponent('Reporte desde la app')}&body=$body',
-    );
-    final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ok
-              ? 'Registro completo copiado; el ticket lleva las últimas líneas'
-              : 'No se pudo abrir GitHub; registro copiado'),
-        ),
-      );
-    }
-  }
-
   Future<void> _reportByEmail(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: _logText));
     final url = Uri(
       scheme: 'mailto',
-      // Correo real de Oswaldo, dueño del proyecto.
-      path: 'carrillomorenooswaldo@gmail.com',
+      // Correo de Oswaldo para reportes.
+      path: 'oswaldomoreno300@protonmail.com',
       queryParameters: {
         'subject': 'NachiGlow: reporte de error',
         'body': 'Describe el problema:\n\n\n---\n'
@@ -86,7 +63,7 @@ class SettingsScreen extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: _logText));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Registro BLE copiado')),
+        SnackBar(content: Text(tr('logCopied'))),
       );
     }
   }
@@ -95,112 +72,312 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        title: const Text('Configuraciones'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ),
-      body: ListenableBuilder(
-        listenable: settings,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
-          children: [
-            const _SettingsTitle('Tema de la app'),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final accent in AppAccent.values)
-                  ChoiceChip(
-                    label: Text(accent.label),
-                    selected: settings.accent == accent,
-                    avatar: accent == AppAccent.materialYou
-                        ? const Icon(Icons.palette_outlined, size: 18)
-                        : CircleAvatar(
-                            radius: 9,
-                            backgroundColor: accent.seed,
-                          ),
-                    onSelected: (_) async {
-                      await settings.setAccent(accent);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              accent == AppAccent.materialYou &&
-                                      !settings.materialYouAvailable
-                                  ? 'Material You no está disponible en este '
-                                      'teléfono; se usa el carmesí'
-                                  : 'Tema ${accent.label} aplicado',
-                            ),
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      }
-                    },
+      body: Stack(
+        children: [
+          Positioned(
+            top: -160,
+            left: -80,
+            right: -80,
+            height: 380,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: [
+                    kCrimson.withOpacity(0.20),
+                    const Color(0xFF2A050B).withOpacity(0.10),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.55, 1.0],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: ListenableBuilder(
+              listenable: settings,
+              builder: (context, _) => ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      Text(
+                        tr('settings'),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
                   ),
-              ],
+                  const SizedBox(height: 18),
+                  _SettingsTitle(tr('language')),
+                  const SizedBox(height: 10),
+                  _SettingsCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            for (final lang in AppLanguage.values)
+                              ChoiceChip(
+                                label: Text('${lang.flag} ${lang.nativeName}'),
+                                selected: settings.language == lang,
+                                onSelected: (_) => settings.setLanguage(lang),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          tr('languageHint'),
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  _SettingsTitle(tr('theme')),
+                  const SizedBox(height: 10),
+                  _SettingsCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            for (final accent in AppAccent.values)
+                              ChoiceChip(
+                                label: Text(accent.label),
+                                selected: settings.accent == accent,
+                                avatar: accent == AppAccent.materialYou
+                                    ? const Icon(Icons.palette_outlined,
+                                        size: 18)
+                                    : CircleAvatar(
+                                        radius: 9,
+                                        backgroundColor: accent.seed,
+                                      ),
+                                onSelected: (_) async {
+                                  await settings.setAccent(accent);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          accent == AppAccent.materialYou &&
+                                                  !settings.materialYouAvailable
+                                              ? 'Material You no está '
+                                                  'disponible en este '
+                                                  'teléfono; se usa '
+                                                  'el carmesí'
+                                              : 'Tema ${accent.label} '
+                                                  'aplicado',
+                                        ),
+                                        duration: const Duration(seconds: 2),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          tr('themeHint'),
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  _SettingsTitle(tr('errorsDiag')),
+                  const SizedBox(height: 10),
+                  _SettingsCard(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        _SettingsTile(
+                          icon: Icons.mail_outline,
+                          title: tr('sendReport'),
+                          subtitle: 'Con el registro BLE en el '
+                              'mensaje, a oswaldomoreno300@'
+                              'protonmail.com',
+                          onTap: () => _reportByEmail(context),
+                        ),
+                        const _SettingsDivider(),
+                        _SettingsTile(
+                          icon: Icons.copy_outlined,
+                          title: tr('copyLog'),
+                          subtitle: '${ble.log.length} líneas',
+                          onTap: () => _copyLog(context),
+                        ),
+                        const _SettingsDivider(),
+                        _SettingsTile(
+                          icon: Icons.fact_check_outlined,
+                          title: tr('seatDiag'),
+                          subtitle: ble.state == NachimbongState.connected
+                              ? 'Solo lectura (concierto); el '
+                                  'resultado queda en el registro BLE'
+                              : 'Conecta el lightstick primero; '
+                                  'solo lectura (concierto)',
+                          onTap: () async {
+                            try {
+                              await ble.runSeatDiagnostic();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Diagnóstico enviado: revisa '
+                                        'el registro BLE'),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Diagnóstico no corrió: $e'),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                        const _SettingsDivider(),
+                        SwitchListTile(
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                          title: Text(tr('shareData')),
+                          subtitle:
+                              const Text('Ayuda a mejorar la app cuando se '
+                                  'despliegue. Nunca se envía nada sin '
+                                  'tu permiso.'),
+                          value: settings.shareDiagnostics,
+                          onChanged: settings.setShareDiagnostics,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  _SettingsTitle(tr('about')),
+                  const SizedBox(height: 10),
+                  _SettingsCard(
+                    padding: EdgeInsets.zero,
+                    child: _SettingsTile(
+                      icon: Icons.lightbulb_outline,
+                      title: 'NachiGlow',
+                      subtitle: tr('aboutText'),
+                    ),
+                  ),
+                  const SizedBox(height: 52),
+                  const _Dedication(),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'El tema se aplica al instante, sin reiniciar. '
-              'Material You usa los colores de tu teléfono; '
-              'el carmesí es el tono del Nachimbong.',
-              style: TextStyle(color: Colors.white54, fontSize: 12.5),
-            ),
-            const SizedBox(height: 28),
-            const _SettingsTitle('Errores y diagnóstico'),
-            const SizedBox(height: 6),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.bug_report_outlined),
-              title: const Text('Reportar un error en GitHub'),
-              subtitle: const Text(
-                  'Abre un ticket con las últimas líneas del registro'),
-              onTap: () => _reportOnGitHub(context),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.mail_outline),
-              title: const Text('Enviar reporte por correo'),
-              subtitle:
-                  const Text('Con el registro BLE en el mensaje'),
-              onTap: () => _reportByEmail(context),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.copy_outlined),
-              title: const Text('Copiar registro BLE'),
-              subtitle: Text('${ble.log.length} líneas'),
-              onTap: () => _copyLog(context),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Compartir datos de uso y diagnóstico'),
-              subtitle: const Text(
-                  'Ayuda a mejorar la app cuando se despliegue. '
-                  'Nunca se envía nada sin tu permiso.'),
-              value: settings.shareDiagnostics,
-              onChanged: settings.setShareDiagnostics,
-            ),
-            const SizedBox(height: 28),
-            const _SettingsTitle('Acerca de'),
-            const SizedBox(height: 6),
-            const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.lightbulb_outline),
-              title: Text('NachiGlow'),
-              subtitle: Text(
-                  'Control por Bluetooth para el Nachimbong V1. '
-                  'Proyecto abierto, sin afiliación oficial.'),
-            ),
-            const SizedBox(height: 48),
-            const _Dedication(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tarjeta oscura premium consistente con el resto de la app.
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withOpacity(0.06),
+            const Color(0xFF1A0308).withOpacity(0.55),
           ],
         ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: kCrimson.withOpacity(0.22)),
       ),
+      child: child,
+    );
+  }
+}
+
+class _SettingsTile extends StatelessWidget {
+  const _SettingsTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        leading: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [kCrimsonLight, kCrimson, kCrimsonDeep],
+            ),
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: kCrimson.withOpacity(0.40),
+                blurRadius: 12,
+                spreadRadius: 1,
+              ),
+            ],
+          ),
+          child: Icon(icon, color: Colors.white, size: 21),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54)),
+        trailing: onTap == null
+            ? null
+            : const Icon(Icons.chevron_right, color: Colors.white38),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _SettingsDivider extends StatelessWidget {
+  const _SettingsDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Divider(
+      height: 1,
+      indent: 78,
+      endIndent: 18,
+      color: Colors.white10,
     );
   }
 }
