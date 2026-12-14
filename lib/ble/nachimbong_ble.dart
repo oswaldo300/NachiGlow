@@ -70,11 +70,11 @@ class NachimbongBle extends ChangeNotifier {
   static final Guid txUuid =
       Guid('000092a5-0000-1000-8000-00805f9b34fb'); // notificar (stick -> app)
 
-  // Sin modos nativos A4: en vivo las tramas A4 (Party/Rainbow/
-  // Therapy/Two Color) no tuvieron efecto visible y envenenaron la
-  // sesión (las escrituras A5 siguientes quedaron SIN ACK y el
-  // stick se desconectó segundos después). Los efectos los corre
-  // el motor de shows con presets A5 variante 02.
+  // Modos nativos A4: en vivo envenenaron la sesión (las
+  // escrituras A5 siguientes quedaron SIN ACK), así que los
+  // efectos conectados los corre el motor de shows con presets
+  // A5 variante 02. Las A4 solo se usan en modo autónomo
+  // (startAutonomousMode): mandar el efecto y desconectar.
 
   /// Tabla real de presets 0-27 del comando A5.
   ///
@@ -456,7 +456,19 @@ class NachimbongBle extends ChangeNotifier {
 
     _logLine('Handshake listo. Prendiendo el lightstick...');
     await Future.delayed(const Duration(seconds: 1));
-    await powerOn();
+    if (_reconnecting && !_ledOn) {
+      // Reconexión con el LED apagado por el usuario: no prenderlo.
+      _logLine('Estado restaurado: LED apagado, como estaba.');
+    } else {
+      // powerOn reaplica el último preset del usuario: tras una
+      // caída el stick vuelve a blanco, y esto lo regresa solo a
+      // su color sin que toque nada.
+      await powerOn();
+      if (_reconnecting) {
+        _logLine('Estado restaurado: preset $_lastPreset '
+            '(${presets[_lastPreset].name}) reaplicado tras reconectar.');
+      }
+    }
     // Batería por el servicio estándar 180f/2a19 (lectura +
     // notificaciones). Sin tramas B2: nunca respondieron en vivo.
     await _initBattery();
@@ -493,11 +505,11 @@ class NachimbongBle extends ChangeNotifier {
     }
   }
 
-  /// Keep-alive cada 5 s reaplicando el preset actual. (El sondeo
+  /// Heartbeat cada 4 s reaplicando el preset actual. (El sondeo
   /// de batería B2 se quitó: nunca respondió en vivo. El A3 de
   /// brillo también: sin RX ni efecto, y sospechoso de las
   /// caídas.) En vivo el stick se desconecta solo ~11-12 s tras
-  /// entrar a controles; reaplicar el preset cada 5 s mantiene
+  /// entrar a controles; reaplicar el preset cada 4 s mantiene
   /// actividad de control muy por debajo de ese plazo. Aplica con
   /// LED encendido en preset/rueda/show (todo pasa por A5 02);
   /// apagado no se toca nada y con el motor de efectos activo
@@ -505,25 +517,32 @@ class NachimbongBle extends ChangeNotifier {
   void _startKeepAlive() {
     _presetKeepAliveTimer?.cancel();
     _presetKeepAliveTimer =
-        Timer.periodic(const Duration(seconds: 5), (_) async {
+        Timer.periodic(const Duration(seconds: 4), (_) async {
       if (_state != NachimbongState.connected) return;
       if (!_ledOn || !_fixedPresetMode || _showActive) return;
       final preset = _currentPresetSent ?? _lastPreset;
       try {
-        _logLine('Keep-alive (5 s): reaplicar preset $preset (variante 02)');
-        await _sendPresetFrame(preset);
+        // Sin log por latido: solo se registra si falla, para no
+        // llenar el registro (tope 200 líneas) de heartbeats.
+        final acked = await _sendPresetFrame(preset, quiet: true);
+        if (!acked) {
+          _logLine('Heartbeat: preset $preset SIN ACK; '
+              'la conexión puede estar cayéndose.');
+        }
       } catch (e) {
         _logLine('Keep-alive de preset falló: $e');
       }
     });
   }
 
-  /// Reconexión automática tras una caída inesperada: 2 intentos
-  /// suaves. En vivo, tras caerse el stick dejaba de anunciarse y
-  /// conectar directo fallaba con android-code 133; por eso cada
-  /// intento espera (3 s, luego 6 s) y escanea 4 s buscando el MAC
-  /// antes de conectar, para darle tiempo de volver a anunciarse.
-  /// La desconexión manual nunca llega aquí.
+  /// Reconexión automática tras una caída inesperada, con backoff
+  /// 1/2/4/8/15/30 s (6 intentos): la conexión de este modelo se
+  /// cae fácil incluso en la app oficial, así que se asume la
+  /// caída y se recupera solo. En vivo, tras caerse el stick
+  /// dejaba de anunciarse y conectar directo fallaba con
+  /// android-code 133; por eso cada intento escanea 4 s buscando
+  /// el MAC antes de conectar. La desconexión manual o autónoma
+  /// nunca llega aquí.
   Future<void> _scheduleReconnect() async {
     // La reconexión comparte la guardia de vuelo único con la
     // conexión manual: nunca corren dos flujos a la vez.
@@ -541,10 +560,18 @@ class NachimbongBle extends ChangeNotifier {
     if (device == null) return;
     _reconnecting = true;
     _stopKeepAlive();
-    const waits = [Duration(seconds: 3), Duration(seconds: 6)];
+    const waits = [
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+      Duration(seconds: 15),
+      Duration(seconds: 30),
+    ];
     for (var attempt = 1; attempt <= waits.length; attempt++) {
       if (_intentionalDisconnect) break;
-      _logLine('Reintentando conexión en ${waits[attempt - 1].inSeconds} s '
+      _logLine('Desconexión detectada. Reintentando conexión en '
+          '${waits[attempt - 1].inSeconds} s '
           '(intento $attempt de ${waits.length})...');
       _setState(NachimbongState.connecting);
       await Future.delayed(waits[attempt - 1]);
@@ -939,6 +966,33 @@ class NachimbongBle extends ChangeNotifier {
     }
   }
 
+  /// Modo nativo autónomo A4: manda el efecto de fábrica
+  /// (1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow) y
+  /// desconecta a propósito, dejando el efecto corriendo en el
+  /// firmware del lightstick sin depender de la conexión.
+  /// Experimental: en pruebas anteriores las A4 envenenaron la
+  /// sesión (el stick dejó de responder a comandos siguientes),
+  /// pero aquí ya no se manda nada después, que es justo el uso
+  /// que falta probar. No dispara auto-reconexión.
+  Future<void> startAutonomousMode(int mode, String name) async {
+    if (_state != NachimbongState.connected) {
+      throw StateError('No conectado al lightstick.');
+    }
+    _logLine('→ Modo autónomo A4: $name (FF A4 01 $mode FF). '
+        'Desconectando a propósito; el efecto queda corriendo '
+        'en el lightstick.');
+    await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
+    // Darle un respiro para que arranque el efecto antes de soltar.
+    await Future.delayed(const Duration(milliseconds: 800));
+    _intentionalDisconnect = true;
+    _reconnecting = false;
+    _stopKeepAlive();
+    await _cleanupConnection();
+    _setState(NachimbongState.disconnected);
+    _logLine('Desconectado a propósito (modo autónomo $name). '
+        'Sin auto-reconexión.');
+  }
+
   Future<void> disconnect() async {
     // Manual: nunca dispara la reconexión automática.
     _intentionalDisconnect = true;
@@ -1241,7 +1295,9 @@ class NachimbongBle extends ChangeNotifier {
   /// recuerda para el experimento de variante 01 en la siguiente
   /// conexión (una sola vez, sin bucle).
   Future<bool> _sendPresetFrame(int preset,
-      {int variant = 0x02, bool queueExperiment = true}) async {
+      {int variant = 0x02,
+      bool queueExperiment = true,
+      bool quiet = false}) async {
     final acked =
         await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
@@ -1249,9 +1305,11 @@ class NachimbongBle extends ChangeNotifier {
         ? (ack: counts.ack + 1, sinAck: counts.sinAck)
         : (ack: counts.ack, sinAck: counts.sinAck + 1);
     final updated = _presetAckCounts[preset]!;
-    _logLine('Preset $preset (${presets[preset].name}): '
-        '${acked ? 'ACK' : 'SIN ACK'} · sesión ACK ${updated.ack}, '
-        'SIN ACK ${updated.sinAck}');
+    if (!quiet) {
+      _logLine('Preset $preset (${presets[preset].name}): '
+          '${acked ? 'ACK' : 'SIN ACK'} · sesión ACK ${updated.ack}, '
+          'SIN ACK ${updated.sinAck}');
+    }
     if (!acked && variant == 0x02 && queueExperiment) {
       _pendingVariantExperiment = preset;
       _logLine('Preset $preset SIN ACK: en la siguiente conexión '
