@@ -1133,12 +1133,34 @@ class NachimbongBle extends ChangeNotifier {
     if (_state != NachimbongState.connected) {
       throw StateError('No conectado al lightstick.');
     }
+    // El efecto nativo necesita el LED encendido primero: en
+    // vivo (14 dic 2026) mandar A4 y desconectar dejaba el
+    // color anterior, el efecto no cargaba. Se enciende con
+    // el preset actual y se espera su ACK antes del A4.
+    _logLine('→ Modo autónomo A4 (experimental): $name. '
+        'Encendiendo el LED antes de mandar el efecto...');
+    final litAck = await powerOn();
+    if (!litAck) {
+      _logLine('Modo autónomo: el encendido previo quedó SIN '
+          'ACK; no se manda el A4 ni se desconecta.');
+      throw Exception('El lightstick no respondió al encendido; '
+          'modo autónomo cancelado sin desconectar.');
+    }
+    await Future.delayed(const Duration(milliseconds: 400));
     _logLine('→ Modo autónomo A4: $name (FF A4 01 $mode FF). '
-        'Desconectando a propósito; el efecto queda corriendo '
-        'en el lightstick.');
-    await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
+        'Esperando ACK antes de desconectar...');
+    final acked = await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
+    if (!acked) {
+      _logLine('Modo autónomo: el A4 quedó SIN ACK; NO se '
+          'desconecta, la sesión sigue viva con el color fijo.');
+      throw Exception('El lightstick no confirmó el efecto '
+          'autónomo; sigues conectado.');
+    }
+    _logLine('Modo autónomo: A4 confirmado (ACK). '
+        'Desconectando a propósito; el efecto queda en el '
+        'lightstick.');
     // Darle un respiro para que arranque el efecto antes de soltar.
-    await Future.delayed(const Duration(milliseconds: 800));
+    await Future.delayed(const Duration(milliseconds: 1500));
     _intentionalDisconnect = true;
     _reconnecting = false;
     _stopKeepAlive();
@@ -1284,15 +1306,24 @@ class NachimbongBle extends ChangeNotifier {
     return _sendPresetFrame(p, variant: 0x02);
   }
 
-  /// Apaga el LED.
-  Future<void> powerOff() async {
+  /// Apaga el LED con la trama oficial FF A2 00 FF
+  /// (requestLedOff de ConnectActivity), la que sí apaga en
+  /// vivo. La FF A2 FF anterior no apagaba: el botón de
+  /// apagado parecía no hacer nada (14 dic 2026). El
+  /// heartbeat se calla solo porque _ledOn queda en false;
+  /// el timer sigue vivo para cuando se vuelva a encender.
+  Future<bool> powerOff() async {
     _ledOn = false;
     _ledLit = false;
     _fixedPresetMode = false;
     _currentPresetSent = null;
     _cancelPendingRgb();
-    _logLine('→ Apagar LED');
-    await _write([0xFF, 0xA2, 0xFF]);
+    _logLine('→ Apagar LED (FF A2 00 FF)');
+    final acked = await _write([0xFF, 0xA2, 0x00, 0xFF]);
+    _logLine(acked
+        ? 'Apagado confirmado (ACK).'
+        : 'Apagado SIN ACK: puede seguir encendido.');
+    return acked;
   }
 
   /// Preset para el motor de shows: encola la trama A5 variante

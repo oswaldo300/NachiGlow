@@ -34,7 +34,6 @@ class _ControlScreenState extends State<ControlScreen> {
   late Color _color = Color(NachimbongBle.nearestRealColor(
           ble.lastRgb[0], ble.lastRgb[1], ble.lastRgb[2])
       .argb);
-  double _brightness = 10;
   bool _isOn = true;
   bool _showLog = false;
   String? _busyAction;
@@ -44,16 +43,19 @@ class _ControlScreenState extends State<ControlScreen> {
   double _speed = 1.0;
   bool _fade = false;
 
-  /// 4 colores para los shows (degradado usa los 2 primeros,
-  /// personalizado usa los 4). Tocar un círculo lo pinta con el color
-  /// actual de la rueda.
-  // Verde + azul primero: el degradado usa los 2 primeros y
-  // antes salía siempre naranja/rojo por el orden por defecto.
-  final List<Color> _showColors = [
+  /// Secuencia del degradado: 4 posiciones, null = apagada.
+  /// Tocar un círculo cicla rojo/naranja/verde/azul/apagado.
+  final List<Color?> _sequenceColors = [
     Color(NachimbongBle.realColors[2].argb), // verde
     Color(NachimbongBle.realColors[3].argb), // azul
+    null,
+    null,
+  ];
+
+  /// Exactamente 2 colores para Two Color.
+  final List<Color> _twoColors = [
     Color(NachimbongBle.realColors[0].argb), // rojo
-    Color(NachimbongBle.realColors[1].argb), // naranja
+    Color(NachimbongBle.realColors[3].argb), // azul
   ];
 
   NachimbongBle get ble => widget.ble;
@@ -144,7 +146,8 @@ class _ControlScreenState extends State<ControlScreen> {
       }
       _engine.speed = _speed;
       _engine.fade = _fade;
-      _engine.colors = List.of(_showColors);
+      _engine.sequenceColors = List.of(_sequenceColors);
+      _engine.twoColors = List.of(_twoColors);
       await _engine.start(mode, color: _color);
       if (mounted) setState(() => _isOn = true);
     });
@@ -279,48 +282,6 @@ class _ControlScreenState extends State<ControlScreen> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _SectionTitle('Brillo'),
-              const SizedBox(height: 4),
-              const Text(
-                'Experimental: el firmware puede ignorar el comando de brillo',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              _GlassCard(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                child: Row(
-                  children: [
-                    const Icon(Icons.brightness_low,
-                        size: 20, color: Colors.white54),
-                    Expanded(
-                      child: _RedSlider(
-                        value: _brightness,
-                        min: 0,
-                        max: 10,
-                        divisions: 10,
-                        label: '${_brightness.toInt()}',
-                        onChanged: (v) =>
-                            setState(() => _brightness = v),
-                        onChangeEnd: (v) => ble
-                            .setBrightness(v.toInt())
-                            .catchError((_) {}),
-                      ),
-                    ),
-                    const Icon(Icons.brightness_high,
-                        size: 20, color: Colors.white54),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 26,
-                      child: Text(
-                        '${_brightness.toInt()}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
               const _SectionTitle('Modos'),
               const SizedBox(height: 10),
               _GlassCard(
@@ -347,7 +308,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.strobe),
                       ),
-                      description: 'Destellos del color elegido.',
+                      description: 'Destellos regulares y rápidos del color elegido.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -402,7 +363,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.gradient),
                       ),
-                      description: 'Alterna entre 2 colores (sin fundido: el lightstick solo salta).',
+                      description: 'Secuencia de hasta 4 colores que tú eliges, en orden (sin fundido: solo salta).',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -424,7 +385,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.candle),
                       ),
-                      description: 'Parpadeo naranja irregular, tipo vela.',
+                      description: 'Vela: naranja encendido largo con apagones cortos e irregulares.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -435,18 +396,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.twoColor),
                       ),
-                      description: 'Alterna entre dos colores, ida y vuelta.',
-                    ),
-                    _EffectRow(
-                      pill: _Pill(
-                        label: 'Personalizado',
-                        icon: Icons.palette_outlined,
-                        selected: showMode == LightMode.custom,
-                        onTap: _busyAction != null
-                            ? null
-                            : () => _startShow(LightMode.custom),
-                      ),
-                      description: 'Tu secuencia de 2 a 4 colores, con salto.',
+                      description: 'Alterna entre exactamente dos colores, ida y vuelta.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -460,63 +410,74 @@ class _ControlScreenState extends State<ControlScreen> {
                       description: 'Reacciona al ritmo con el micrófono.',
                       last: true,
                     ),
-                  // Selectores siempre visibles: se eligen ANTES de
-                  // arrancar el degradado/Two Color/personalizado.
-                  // Antes solo aparecían con el efecto ya corriendo
-                  // y el degradado salía con el par por defecto.
-                  if (true) ...[
-                    const SizedBox(height: 18),
-                    Text(
-                      'Colores de degradado / Two Color / personalizado '
-                      '(toca uno para cambiarlo entre los 4 reales)',
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 13),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        for (var i = 0;
-                            i < 4;
-                            i++)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 12),
-                            child: _GlossyDot(
-                              color: _showColors[i],
-                              size: 46,
-                              selected: true,
-                              onTap: () {
-                                // Tocar cicla entre los 4 colores
-                                // reales: nunca un color imposible.
-                                final current = NachimbongBle
-                                    .nearestRealColor(
-                                        _showColors[i].red,
-                                        _showColors[i].green,
-                                        _showColors[i].blue);
-                                final idx = NachimbongBle.realColors
-                                    .indexOf(current);
-                                final next = NachimbongBle.realColors[
-                                    (idx + 1) %
-                                        NachimbongBle.realColors.length];
-                                setState(() {
-                                  _showColors[i] = Color(next.argb);
-                                  _engine.colors = List.of(_showColors);
-                                });
-                                ble.logEffect(
-                                    'Color de show ${i + 1}: ${next.name}');
-                              },
-                            ),
+                  // Selectores siempre visibles: se eligen ANTES
+                  // de arrancar el efecto.
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Degradado / Secuencia: hasta 4 colores '
+                    '(toca para cambiar, el quinto toque apaga '
+                    'la posición)',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _SequenceDot(
+                            color: _sequenceColors[i],
+                            onTap: () {
+                              setState(() {
+                                _sequenceColors[i] =
+                                    _nextSequenceColor(_sequenceColors[i]);
+                                _engine.sequenceColors =
+                                    List.of(_sequenceColors);
+                              });
+                              final c = _sequenceColors[i];
+                              ble.logEffect('Secuencia ${i + 1}: '
+                                  '${c == null ? 'apagada' : NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name}');
+                            },
                           ),
-                      ],
-                    ),
-                  ],
-                  if (showMode == LightMode.custom) ...[
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Salto entre colores: no hay fundido posible '
-                      'en este lightstick.',
-                      style: TextStyle(color: Colors.white54, fontSize: 13),
-                    ),
-                  ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Two Color: exactamente 2 colores',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (var i = 0; i < 2; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _GlossyDot(
+                            color: _twoColors[i],
+                            size: 46,
+                            selected: true,
+                            onTap: () {
+                              final current = NachimbongBle.nearestRealColor(
+                                  _twoColors[i].red,
+                                  _twoColors[i].green,
+                                  _twoColors[i].blue);
+                              final idx =
+                                  NachimbongBle.realColors.indexOf(current);
+                              final next = NachimbongBle.realColors[
+                                  (idx + 1) %
+                                      NachimbongBle.realColors.length];
+                              setState(() {
+                                _twoColors[i] = Color(next.argb);
+                                _engine.twoColors = List.of(_twoColors);
+                              });
+                              ble.logEffect(
+                                  'Two Color ${i + 1}: ${next.name}');
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
                   if (showMode != null && showMode != LightMode.fixed) ...[
                     const SizedBox(height: 14),
                     Row(
@@ -628,9 +589,10 @@ class _ControlScreenState extends State<ControlScreen> {
               const SizedBox(height: 22),
               _CollapsibleSection(
                 title: 'Modos sin conexión (autónomos)',
-                subtitle: 'Manda el efecto nativo y desconecta a '
-                    'propósito: sigue corriendo en el lightstick '
-                    'aunque se pierda la conexión. Experimental.',
+                subtitle: 'Experimental: enciende el LED, manda el '
+                    'efecto nativo y solo desconecta si el '
+                    'lightstick lo confirma. Si no confirma, '
+                    'sigues conectado.',
                 child: Column(
                   children: [
                     _EffectRow(
@@ -1129,7 +1091,6 @@ class _RedSlider extends StatelessWidget {
     required this.onChanged,
     this.divisions,
     this.label,
-    this.onChangeEnd,
   });
 
   final double value;
@@ -1138,7 +1099,6 @@ class _RedSlider extends StatelessWidget {
   final int? divisions;
   final String? label;
   final ValueChanged<double>? onChanged;
-  final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -1158,7 +1118,6 @@ class _RedSlider extends StatelessWidget {
         divisions: divisions,
         label: label,
         onChanged: onChanged,
-        onChangeEnd: onChangeEnd,
       ),
     );
   }
@@ -1247,6 +1206,47 @@ class _LogCardState extends State<_LogCard> {
         ],
       ),
     );
+  }
+}
+
+/// Siguiente estado de una posición de secuencia: cicla los
+/// 4 colores reales y luego apagado (null).
+Color? _nextSequenceColor(Color? current) {
+  if (current == null) return Color(NachimbongBle.realColors[0].argb);
+  final real = NachimbongBle.nearestRealColor(
+      current.red, current.green, current.blue);
+  final idx = NachimbongBle.realColors.indexOf(real);
+  if (idx >= NachimbongBle.realColors.length - 1) return null;
+  return Color(NachimbongBle.realColors[idx + 1].argb);
+}
+
+/// Círculo de posición de secuencia; apagada se ve hueca.
+class _SequenceDot extends StatelessWidget {
+  const _SequenceDot({required this.color, required this.onTap});
+
+  final Color? color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color;
+    if (c == null) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withOpacity(0.03),
+            border: Border.all(color: Colors.white24),
+          ),
+          child: const Icon(Icons.power_settings_new,
+              size: 18, color: Colors.white38),
+        ),
+      );
+    }
+    return _GlossyDot(color: c, size: 46, selected: true, onTap: onTap);
   }
 }
 

@@ -15,7 +15,6 @@ enum LightMode {
   breathing,
   strobe, // Flash en la UI
   rotations,
-  custom,
   music,
   // Efectos antes nativos (A4): ahora los corre este motor con
   // presets, porque las tramas A4 envenenaban la sesión en vivo.
@@ -35,9 +34,8 @@ String lightModeName(LightMode mode) => switch (mode) {
       LightMode.rotations => 'Rotaciones',
       LightMode.breathing => 'Respiración',
       LightMode.strobe => 'Flash',
-      LightMode.gradient => 'Degradado',
+      LightMode.gradient => 'Degradado / Secuencia',
       LightMode.fixed => 'Fijo',
-      LightMode.custom => 'Personalizado',
       LightMode.music => 'Música',
     };
 
@@ -58,8 +56,13 @@ class LightShowEngine extends ChangeNotifier {
   /// Velocidad del show: 0.5x a 3x.
   double speed = 1.0;
 
-  /// Colores para degradado (2) y personalizado (2-4).
-  List<Color> colors = [Colors.red, Colors.blue];
+  /// Secuencia del degradado: hasta 4 posiciones elegibles;
+  /// null = posición apagada (se salta). Alterna en orden
+  /// solo entre las posiciones encendidas.
+  List<Color?> sequenceColors = [Colors.green, Colors.blue, null, null];
+
+  /// Exactamente 2 colores para Two Color.
+  List<Color> twoColors = [Colors.red, Colors.blue];
 
   /// Sin uso: no hay fundido posible, todo es salto entre
   /// los 4 colores reales. Se conserva por compatibilidad.
@@ -72,7 +75,7 @@ class LightShowEngine extends ChangeNotifier {
 
   // Estado interno de los shows.
   double _phase = 0; // 0..1 (degradado) o radianes (respiración)
-  int _customIndex = 0;
+  int _seqIndex = 0;
   int _dwellTick = 0;
   bool _strobeOn = false;
   final math.Random _random = math.Random();
@@ -87,7 +90,7 @@ class LightShowEngine extends ChangeNotifier {
     activeMode = mode;
     if (color != null) baseColor = color;
     _phase = 0;
-    _customIndex = 0;
+    _seqIndex = 0;
     _dwellTick = 0;
     _strobeOn = false;
     _effectStep = 0;
@@ -116,7 +119,6 @@ class LightShowEngine extends ChangeNotifier {
       case LightMode.breathing:
       case LightMode.strobe:
       case LightMode.rotations:
-      case LightMode.custom:
       case LightMode.party:
       case LightMode.therapy:
       case LightMode.candle:
@@ -127,15 +129,25 @@ class LightShowEngine extends ChangeNotifier {
     ble.setShowActive(true);
     ble.logEffect('Efecto ${lightModeName(mode)} iniciado '
         '(motor de presets, sin A4).');
-    if (mode == LightMode.gradient ||
-        mode == LightMode.twoColor ||
-        mode == LightMode.custom) {
-      final names = colors
+    if (mode == LightMode.gradient) {
+      final names = sequenceColors
+          .whereType<Color>()
+          .map((c) =>
+              NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name)
+          .join(' + ');
+      ble.logEffect('Colores del efecto: $names');
+    } else if (mode == LightMode.twoColor) {
+      final names = twoColors
           .map((c) =>
               NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name)
           .join(' + ');
       ble.logEffect('Colores del efecto: $names');
     }
+    // Primer color de inmediato: sin esperar el primer dwell
+    // (antes el degradado se quedaba en el primer color ~0.8 s
+    // y con dos posiciones iguales parecía clavado en azul).
+    if (mode == LightMode.gradient) _sendSequenceColor(0);
+    if (mode == LightMode.twoColor) _sendRgb(twoColors[0]);
     _timer = Timer.periodic(_tick, (_) => _onTick());
     notifyListeners();
   }
@@ -189,9 +201,6 @@ class LightShowEngine extends ChangeNotifier {
       case LightMode.rotations:
         _tickRotations();
         break;
-      case LightMode.custom:
-        _tickCustom();
-        break;
       case LightMode.party:
         _tickParty();
         break;
@@ -209,20 +218,27 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-  /// Degradado: alterna SOLO entre los 2 colores elegidos, con
+  /// Degradado / Secuencia: alterna en orden entre las
+  /// posiciones encendidas de [sequenceColors] (1 a 4), con
   /// salto directo. No hay fundido posible: el firmware solo
-  /// salta entre los 4 colores reales y los pasos intermedios
-  /// se veían como colores extra. Cada color elegido se mapea
-  /// al real más cercano (setRgb). Periodo base ~0.8 s por
-  /// color a 1x, más rápido que Two Color.
+  /// salta entre los 4 colores reales. Periodo base ~0.8 s
+  /// por color a 1x.
   void _tickGradient() {
-    if (colors.length < 2) return;
+    final active = sequenceColors.whereType<Color>().toList();
+    if (active.length < 2) return;
     final every = (8 / speed).round().clamp(2, 40);
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    _customIndex = (_customIndex + 1) % 2;
-    _sendRgb(colors[_customIndex]);
+    _seqIndex = (_seqIndex + 1) % active.length;
+    _sendRgb(active[_seqIndex]);
+  }
+
+  void _sendSequenceColor(int index) {
+    final active = sequenceColors.whereType<Color>().toList();
+    if (active.isEmpty) return;
+    _seqIndex = index % active.length;
+    _sendRgb(active[_seqIndex]);
   }
 
   /// Rotaciones: gira por los 4 colores reales en orden
@@ -275,11 +291,12 @@ class LightShowEngine extends ChangeNotifier {
     _sendRealColor(_effectStep);
   }
 
-  /// Candle: parpadeo cálido app-driven, solo naranja con
-  /// apagones cortos e irregulares, como una vela. Antes
-  /// alternaba presets 2/3/4, que en real son verde, naranja
-  /// y azul: por eso parecía Party. El A4 nativo 4 queda solo
-  /// en modo autónomo, etiquetado como efecto del firmware.
+  /// Candle: vela de verdad, no flash. Naranja encendido
+  /// periodos largos e irregulares (0.9-1.8 s a 1x) con
+  /// apagones cortos e irregulares (150-450 ms), como una
+  /// llama que tiembla. Flash, en cambio, es regular y
+  /// rápido (300/300 ms) en el color elegido: se distinguen
+  /// a simple vista.
   void _tickCandle() {
     if (_effectWait > 0) {
       _effectWait--;
@@ -287,30 +304,24 @@ class LightShowEngine extends ChangeNotifier {
     }
     _strobeOn = !_strobeOn;
     if (_strobeOn) {
-      // Encendido 600-1100 ms a 1x.
-      _effectWait = ((_random.nextInt(6) + 6) / speed).round().clamp(3, 24);
+      _effectWait = ((_random.nextInt(10) + 9) / speed).round().clamp(4, 40);
       _sendRealColor(1); // naranja
     } else {
-      // Apagado 400-700 ms a 1x: antes era 100-200 ms y en
-      // vivo (log 14 dic 02:13) el parpadeo no se veía, el
-      // color parecía fijo. Cada toggle queda en el BLE log
-      // (Show → preset / Show → apagar) para verificar que
-      // el A2 realmente apaga.
-      _effectWait = ((_random.nextInt(4) + 4) / speed).round().clamp(3, 16);
+      _effectWait = ((_random.nextInt(4) + 2) / speed).round().clamp(1, 12);
       _sendOff();
     }
   }
 
-  /// Two Color: alterna los dos colores elegidos en la UI
-  /// (colors[0] y colors[1]) cada ~1.5 s a 1x.
+  /// Two Color: alterna exactamente los dos colores de
+  /// [twoColors] cada ~1.5 s a 1x, ida y vuelta.
   void _tickTwoColor() {
-    if (colors.length < 2) return;
+    if (twoColors.length < 2) return;
     final every = (15 / speed).round().clamp(3, 60);
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    _customIndex = (_customIndex + 1) % 2;
-    _sendRgb(colors[_customIndex]);
+    _seqIndex = (_seqIndex + 1) % 2;
+    _sendRgb(twoColors[_seqIndex]);
   }
 
   /// Manda el color real [index] de NachimbongBle.realColors.
@@ -347,10 +358,11 @@ class LightShowEngine extends ChangeNotifier {
   /// color pasaba por la coalescencia de setRgb (250 ms) y el
   /// apagado cancelaba el color pendiente antes de salir.
   /// Ahora el encendido va directo por setPreset, el periodo
-  /// es 500 ms a 1x y ningún toggle se pierde mientras una
+  /// es 300 ms encendido / 300 ms apagado a 1x, regular,
+  /// y ningún toggle se pierde mientras una
   /// escritura sigue en curso.
   void _tickStrobe() {
-    final every = (5 / speed).round().clamp(2, 20);
+    final every = (3 / speed).round().clamp(1, 12);
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
@@ -361,22 +373,6 @@ class LightShowEngine extends ChangeNotifier {
       _sendPresetDirect(real.preset);
     } else {
       _sendOff();
-    }
-  }
-
-  /// Personalizado: recorre colors (2-4) con salto directo,
-  /// sin fundido (no es posible con los 4 colores reales).
-  /// Dwell base 1.5 s por color a 1x.
-  void _tickCustom() {
-    if (colors.length < 2) return;
-    final ticksPerColor = (15 / speed).round().clamp(3, 60);
-    _dwellTick++;
-    if (_dwellTick == 1) {
-      _sendRgb(colors[_customIndex % colors.length]);
-    }
-    if (_dwellTick >= ticksPerColor) {
-      _dwellTick = 0;
-      _customIndex = (_customIndex + 1) % colors.length;
     }
   }
 
