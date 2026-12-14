@@ -96,7 +96,6 @@ class LightShowEngine extends ChangeNotifier {
   int _customIndex = 0;
   int _dwellTick = 0;
   bool _strobeOn = false;
-  int _lastBrightness = -1;
   final math.Random _random = math.Random();
   int _effectPreset = 1; // preset actual del efecto en curso
   int _effectStep = 0; // paso/dirección del efecto en curso
@@ -123,12 +122,12 @@ class LightShowEngine extends ChangeNotifier {
     _customIndex = 0;
     _dwellTick = 0;
     _strobeOn = false;
-    _lastBrightness = -1;
     _effectPreset = NachimbongBle.nearestPreset(
         baseColor.red, baseColor.green, baseColor.blue);
     _effectStep = 0;
     _effectWait = 0;
     _effectDir = 1;
+    _breathStep = -1;
     _dwellTick = 0;
 
     switch (mode) {
@@ -294,21 +293,32 @@ class LightShowEngine extends ChangeNotifier {
     _sendPreset(_effectPreset);
   }
 
-  /// Candle: parpadeo cálido irregular entre los presets 2, 3 y 4
-  /// (naranja, ámbar, amarillo dorado), con esperas al azar.
+  /// Candle: vela naranja con parpadeo irregular. Base preset 3
+  /// (la clase naranja real; el 2 prende verde), con caídas
+  /// cortas a rojo (preset 1) y apagones breves al azar, como
+  /// una llama. Nada de fundido suave: eso es el degradado.
   void _tickCandle() {
     if (_effectWait > 0) {
       _effectWait--;
       return;
     }
-    _effectWait = ((_random.nextInt(5) + 2) / speed).round().clamp(1, 12);
-    const warm = [2, 3, 4];
-    var next = _effectPreset;
-    while (next == _effectPreset) {
-      next = warm[_random.nextInt(warm.length)];
+    final roll = _random.nextInt(10);
+    if (roll == 0) {
+      // Apagón corto e irregular (200-500 ms).
+      _effectWait = ((_random.nextInt(4) + 2) / speed).round().clamp(1, 8);
+      _effectPreset = 0;
+      _sendOff();
+    } else if (roll <= 2) {
+      // Caída a rojo un instante (300-600 ms).
+      _effectWait = ((_random.nextInt(4) + 3) / speed).round().clamp(1, 10);
+      _effectPreset = 1;
+      _sendPreset(1);
+    } else {
+      // Naranja sostenido, tramo irregular (0.5-1.4 s).
+      _effectWait = ((_random.nextInt(10) + 5) / speed).round().clamp(2, 24);
+      _effectPreset = 3;
+      _sendPreset(3);
     }
-    _effectPreset = next;
-    _sendPreset(next);
   }
 
   /// Two Color: alterna los dos colores elegidos en la UI
@@ -330,13 +340,32 @@ class LightShowEngine extends ChangeNotifier {
     _sendRgb(Color(argb));
   }
 
-  /// Respiración: el brillo sube y baja (comando A3).
+  /// Respiración: pulso suave de ~2 s sobre el color base,
+  /// manejado por la app con presets y apagados. El A3 de
+  /// brillo nunca tuvo efecto visible en este firmware, así
+  /// que ya no se manda: la intensidad se simula con tres
+  /// pasos (color base, preset vecino como transición y
+  /// apagado breve) siguiendo una onda seno.
+  int _breathStep = -1;
   void _tickBreathing() {
-    _phase += 0.25 * speed; // radianes por tick
-    final level = (5 + 5 * math.sin(_phase)).round().clamp(0, 10);
-    if (level != _lastBrightness) {
-      _lastBrightness = level;
-      _sendBrightness(level);
+    _phase += 2 * math.pi * 0.1 / 2.0 * speed; // ciclo ~2 s a 1x
+    final wave = math.sin(_phase); // -1..1
+    final step = wave > 0.35 ? 2 : (wave > -0.35 ? 1 : 0);
+    if (step == _breathStep) return;
+    _breathStep = step;
+    final base = NachimbongBle.nearestPreset(
+        baseColor.red, baseColor.green, baseColor.blue);
+    switch (step) {
+      case 2:
+        _sendPreset(base);
+        break;
+      case 1:
+        // Transición: preset vecino (tono más tenue) o el base
+        // si el vecino cae fuera de la tabla útil.
+        _sendPreset(base > 1 ? base - 1 : base);
+        break;
+      default:
+        _sendOff();
     }
   }
 
@@ -389,16 +418,6 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-  Future<void> _sendBrightness(int level) async {
-    if (_writing) return;
-    _writing = true;
-    try {
-      await ble.setBrightness(level);
-    } catch (_) {
-    } finally {
-      _writing = false;
-    }
-  }
 
   Future<void> _sendOff() async {
     if (_writing) return;
@@ -441,7 +460,6 @@ class MusicReactive extends ChangeNotifier {
   double _ema = -50; // promedio móvil de la amplitud (dBFS)
   double _hue = 0;
   DateTime _lastBeat = DateTime.fromMillisecondsSinceEpoch(0);
-  int _lastBrightness = -1;
   bool _writing = false;
 
   /// Paleta de golpes: el tono avanza 137.5° (ángulo dorado) por golpe.
@@ -459,7 +477,6 @@ class MusicReactive extends ChangeNotifier {
       path: path,
     );
     _ema = -50;
-    _lastBrightness = -1;
     isListening = true;
     notifyListeners();
     _ampSub = _recorder
@@ -498,12 +515,8 @@ class MusicReactive extends ChangeNotifier {
       _sendRgb(c);
     }
 
-    // El brillo sigue el volumen.
-    final brightness = ((current + 55) / 50 * 10).round().clamp(2, 10);
-    if (brightness != _lastBrightness) {
-      _lastBrightness = brightness;
-      _sendBrightness(brightness);
-    }
+    // Sin A3 de brillo: nunca tuvo efecto visible en vivo y
+    // solo competía con los colores de los golpes.
   }
 
   Future<void> _sendRgb(Color c) async {
@@ -517,16 +530,6 @@ class MusicReactive extends ChangeNotifier {
     }
   }
 
-  Future<void> _sendBrightness(int level) async {
-    if (_writing) return;
-    _writing = true;
-    try {
-      await ble.setBrightness(level);
-    } catch (_) {
-    } finally {
-      _writing = false;
-    }
-  }
 
   @override
   void dispose() {

@@ -128,9 +128,13 @@ class NachimbongBle extends ChangeNotifier {
   // ADAPTER (UI actual, no envía nada): colores reales que la
   // pantalla de control pinta en el aro y mapeo RGB->color real.
   // No participa en el camino de envío estable.
+  // Naranja = preset 3, NO el 2: en vivo (14 dic, pilas buenas)
+  // el preset 2 prende VERDE. Las clases reales son preset % 4
+  // (1 rojo, 2 verde, 3 naranja, 0 azul): el 2 cae en la clase
+  // del verde (10 % 4 = 2) y el 3 en la naranja.
   static const List<ColorChoice> realColors = [
     ColorChoice(1, 0xFFD90429, 'Rojo'),
-    ColorChoice(2, 0xFFFF5B00, 'Naranja'),
+    ColorChoice(3, 0xFFFF5B00, 'Naranja'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul'),
   ];
@@ -1220,7 +1224,8 @@ class NachimbongBle extends ChangeNotifier {
   /// usa el último color en vez del 0: encender nunca debe dejar el
   /// stick en blanco salvo que el usuario haya elegido blanco.
   Future<void> powerOn({int? preset}) async {
-    final p = preset ?? _lastPreset;
+    var p = preset ?? _lastPreset;
+    if (p == 2) p = 3; // el 2 prende verde; naranja real = 3
     _lastPreset = p;
     _cancelPendingRgb();
     // Solo A5, sin A3 ni A9 después. OJO con el último byte del
@@ -1286,7 +1291,12 @@ class NachimbongBle extends ChangeNotifier {
         best = preset.preset;
       }
     }
-    return best;
+    // El preset 2 (naranja en la tabla oficial) prende verde en
+    // este firmware (clase preset % 4 = 2, la del verde); el
+    // naranja real es la clase 3. Todo RGB que caiga en el 2
+    // (rueda, degradado, dos colores, música, terapia) sale
+    // como preset 3 para que se vea naranja.
+    return best == 2 ? 3 : best;
   }
 
   void _scheduleColorFlush() {
@@ -1346,6 +1356,8 @@ class NachimbongBle extends ChangeNotifier {
   /// Color preset del slider (índice 0-27). [rgb] es el color
   /// aproximado en pantalla, para reaplicarlo al encender.
   Future<void> setPreset(int index, {List<int>? rgb}) async {
+    // Preset 2 prende verde en vivo; naranja real = preset 3.
+    if (index == 2) index = 3;
     _cancelPendingRgb();
     _lastPreset = index;
     if (rgb != null && rgb.length == 3) {
