@@ -242,6 +242,7 @@ class NachimbongBle extends ChangeNotifier {
   /// conexión exitosa se reintenta UNA vez con variante 01
   /// (experimento, sin bucle) y se registra el resultado.
   int? _pendingVariantExperiment;
+  int _a5RxCount = 0; // respuestas RX A5 vistas (auditoría color fijo)
   void setShowActive(bool active) => _showActive = active;
 
   /// Registro visible desde el motor de efectos.
@@ -1111,6 +1112,7 @@ class NachimbongBle extends ChangeNotifier {
     _logLine('← RX [$source]: ${_hex(data)}');
     if (data.length < 2) return;
     final opcode = data[1];
+    if (opcode == 0xA5) _a5RxCount++;
 
     if (opcode == 0xB7) {
       final completer = _b7Completer;
@@ -1232,15 +1234,23 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
           '→ preset ${pending.preset} '
           '(${presets[pending.preset].name}, variante 02)');
-      // No esperar a que la escritura termine para liberar a la
-      // rueda/el show: en vivo una escritura sin ack de GATT
-      // atoraba la cola segundos y los TX salían tarde en ráfaga.
-      // La trama queda encolada en serie y el completer se libera
-      // ya; un fallo de escritura solo se registra.
-      _sendPresetFrame(pending.preset).catchError((Object e) {
-        _logLine('Escritura de color falló: $e');
-        return false;
-      });
+      // Esperar a que la escritura termine antes de liberar al
+      // show: liberar antes apilaba tramas en la cadena de
+      // escritura sin límite (Party/Gradient en vivo: pasos
+      // encolados tras un SIN ACK de 2 s y ráfaga de fallos al
+      // desconectar). El slot pendiente es único: un paso nuevo
+      // reemplaza al que espera, nunca se apila. En show el
+      // timeout es 500 ms para que la cola nunca se bloquee 2 s.
+      try {
+        await _sendPresetFrame(pending.preset,
+            timeout: _showActive
+                ? const Duration(milliseconds: 500)
+                : const Duration(seconds: 2));
+      } catch (e) {
+        if (_state == NachimbongState.connected) {
+          _logLine('Escritura de color falló: $e');
+        }
+      }
       completer?.complete();
       // Si mientras salía llegó otro color, programar su salida.
       if (_pendingColor != null) _scheduleColorFlush();
@@ -1272,17 +1282,16 @@ class NachimbongBle extends ChangeNotifier {
     // Variante 02: la única que ha prendido color en vivo (ver
     // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
     _logLine('→ Color preset $index (variante 02)');
-    await _sendPresetFrame(index);
+    await _sendPresetFrame(index, auditRx: true);
   }
 
-  /// Brillo 0-10 elegido en la UI. NO manda trama: el A3 nunca
-  /// tuvo RX ni efecto visible en este lightstick y es sospechoso
-  /// de las caídas tras entrar a controles. Solo se recuerda el
-  /// nivel por si aparece un comando de brillo confirmado.
+  /// Brillo 0-10 (comando A3 oficial FF A3 01 <nivel> FF).
+  /// Respiración y Música lo usan; sin línea de registro por
+  /// nivel para no inundar el log (la TX sí queda registrada).
   Future<void> setBrightness(int level) async {
     _lastBrightness = level.clamp(0, 10);
-    _logLine('Brillo $_lastBrightness: no confirmado en este '
-        'lightstick, no se manda A3.');
+    await _write([0xFF, 0xA3, 0x01, _lastBrightness, 0xFF],
+        timeout: const Duration(milliseconds: 500));
   }
 
   /// Reinicia el lightstick.
@@ -1298,9 +1307,10 @@ class NachimbongBle extends ChangeNotifier {
   /// después de ráfagas de comandos.
   /// true si la escritura recibió ACK de GATT; false si quedó
   /// SIN ACK (timeout de 2 s).
-  Future<bool> _write(List<int> bytes) {
+  Future<bool> _write(List<int> bytes,
+      {Duration timeout = const Duration(seconds: 2)}) {
     final task = _writeChain.then((_) async {
-      final acked = await _writeNow(bytes);
+      final acked = await _writeNow(bytes, timeout: timeout);
       await Future.delayed(const Duration(milliseconds: 100));
       return acked;
     });
@@ -1310,7 +1320,16 @@ class NachimbongBle extends ChangeNotifier {
     return task;
   }
 
-  Future<bool> _writeNow(List<int> bytes) async {
+  Future<bool> _writeNow(List<int> bytes,
+      {Duration timeout = const Duration(seconds: 2)}) async {
+    // Enlace caído: descartar en silencio. Las tramas de show que
+    // quedaban en la cadena tras desconectar salían como ráfaga
+    // de 'device is not connected' en el registro.
+    if (_state == NachimbongState.disconnected ||
+        _state == NachimbongState.error ||
+        _state == NachimbongState.scanning) {
+      return false;
+    }
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
     // Escritura CON respuesta, como la app oficial:
@@ -1337,12 +1356,12 @@ class NachimbongBle extends ChangeNotifier {
     try {
       await _rxChar!
           .write(bytes, withoutResponse: withoutResponse)
-          .timeout(const Duration(seconds: 2));
+          .timeout(timeout);
       _logLine('→ TX: ${_hex(bytes)} ($kind, ${watch.elapsedMilliseconds} ms)');
       return true;
     } on TimeoutException {
-      _logLine('→ TX: ${_hex(bytes)} ($kind, SIN ACK en 2000 ms; '
-          'la cola sigue)');
+      _logLine('→ TX: ${_hex(bytes)} ($kind, SIN ACK en '
+          '${timeout.inMilliseconds} ms; la cola sigue)');
       return false;
     }
   }
@@ -1354,9 +1373,22 @@ class NachimbongBle extends ChangeNotifier {
   Future<bool> _sendPresetFrame(int preset,
       {int variant = 0x02,
       bool queueExperiment = true,
-      bool quiet = false}) async {
-    final acked =
-        await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
+      bool quiet = false,
+      bool auditRx = false,
+      Duration timeout = const Duration(seconds: 2)}) async {
+    final rxBefore = _a5RxCount;
+    final acked = await _write(
+        [0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
+        timeout: timeout);
+    if (auditRx) {
+      // Color fijo desde el aro: dar 400 ms a la respuesta RX A5
+      // y registrar si llegó (rojo/naranja en vivo: ACK de GATT
+      // sin RX y sin cambio visible; esto lo deja en el log).
+      await Future.delayed(const Duration(milliseconds: 400));
+      _logLine('Preset $preset: RX A5 '
+          '${_a5RxCount > rxBefore ? 'SÍ llegó' : 'NO llegó'} '
+          'tras el envío (ACK GATT: ${acked ? 'sí' : 'no'}).');
+    }
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
     _presetAckCounts[preset] = acked
         ? (ack: counts.ack + 1, sinAck: counts.sinAck)
