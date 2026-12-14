@@ -79,12 +79,19 @@ class LightShowEngine extends ChangeNotifier {
   final math.Random _random = math.Random();
   int _effectStep = 0; // paso/dirección del efecto en curso
   int _effectWait = 0; // ticks a esperar (Candle irregular)
+  int _generation = 0; // invalida timers de efectos anteriores
+  DateTime _lastShowSendAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   static const _tick = Duration(milliseconds: 100);
 
   /// Arranca un modo. Para el show anterior si había uno.
   Future<void> start(LightMode mode, {Color? color}) async {
+    // Cambio de efecto sin solapes: parar el anterior, drenar
+    // la cola BLE y mandar un solo color base antes de
+    // arrancar el nuevo (Therapy->Candle desconectaba).
     await stop();
+    await ble.waitForWriteQueueIdle();
+    final gen = ++_generation;
     activeMode = mode;
     if (color != null) baseColor = color;
     _phase = 0;
@@ -136,12 +143,22 @@ class LightShowEngine extends ChangeNotifier {
           .join(' + ');
       ble.logEffect('Colores del efecto: $names');
     }
-    // Primer color de inmediato: sin esperar el primer dwell
-    // (antes el degradado se quedaba en el primer color ~0.8 s
-    // y con dos posiciones iguales parecía clavado en azul).
-    if (mode == LightMode.gradient) _sendSequenceColor(0);
-    if (mode == LightMode.twoColor) _sendRgb(twoColors[0]);
-    _timer = Timer.periodic(_tick, (_) => _onTick());
+    // Un solo color base al arrancar/cambiar de efecto.
+    if (mode == LightMode.gradient) {
+      _sendSequenceColor(0);
+    } else if (mode == LightMode.twoColor) {
+      _sendRgb(twoColors[0]);
+    } else if (mode == LightMode.candle) {
+      _strobeOn = true;
+      _effectWait = 12;
+      _sendRealColor(1); // naranja base de la vela
+    } else if (mode != LightMode.breathing && mode != LightMode.strobe) {
+      _sendRgb(baseColor);
+    }
+    _timer = Timer.periodic(_tick, (_) {
+      if (gen != _generation) return;
+      _onTick();
+    });
     notifyListeners();
   }
 
@@ -152,6 +169,7 @@ class LightShowEngine extends ChangeNotifier {
   /// preset fijo actual y dejar que el keep-alive retome. No se
   /// usa al apagar/desconectar/cambiar de color a mano.
   Future<void> stop({bool restoreFixed = false}) async {
+    _generation++;
     _timer?.cancel();
     _timer = null;
     if (music.isListening) await music.stop();
@@ -325,7 +343,19 @@ class LightShowEngine extends ChangeNotifier {
 
   /// Manda un preset directo, sin coalescencia de setRgb:
   /// para Flash, donde el apagado cancelaba el color en espera.
+  bool _warmGate(int preset) {
+    // Pasos de show por cálidos: mínimo 2 s entre envíos.
+    if (!NachimbongBle.warmPresets.contains(preset)) return true;
+    final now = DateTime.now();
+    if (now.difference(_lastShowSendAt) < const Duration(seconds: 2)) {
+      return false;
+    }
+    _lastShowSendAt = now;
+    return true;
+  }
+
   void _sendPresetDirect(int preset) {
+    if (!_warmGate(preset)) return;
     ble.showPreset(preset);
   }
 
@@ -376,6 +406,7 @@ class LightShowEngine extends ChangeNotifier {
     // espera de ACK: la coalescencia cancelaba colores del
     // show y la espera congelaba el timer (14 dic 2026).
     final real = NachimbongBle.nearestRealColor(c.red, c.green, c.blue);
+    if (!_warmGate(real.preset)) return;
     ble.showPreset(real.preset);
   }
 

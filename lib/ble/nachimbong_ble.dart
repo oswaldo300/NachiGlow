@@ -276,6 +276,23 @@ class NachimbongBle extends ChangeNotifier {
   final List<_QueuedWrite> _writeQueue = [];
   bool _writePumping = false;
 
+  /// Presets cálidos: en vivo (12:34-12:39, 14 dic 2026) el
+  /// stick confirma el color (ACK) y se cae 1-3 s después si
+  /// llega otra trama encima. Tras un cálido se guarda un
+  /// periodo de silencio de 1.5 s sin ninguna trama, ni
+  /// heartbeat, para que asiente el color.
+  static const Set<int> warmPresets = {1, 2, 3, 4, 5, 25, 26, 27};
+  DateTime _quietUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Aviso amable tras un SIN ACK: parar de mandar y pedir
+  /// reinicio físico. La UI lo muestra; se limpia al conectar
+  /// o al siguiente ACK.
+  String? _resetHint;
+  String? get resetHint => _resetHint;
+
+  /// Espera de RX para el efecto nativo A4 (diagnóstico).
+  Completer<List<int>>? _a4Waiter;
+
   /// Último preset usado (por defecto rojo, preset 1; el 0 es
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 1;
@@ -517,8 +534,7 @@ class NachimbongBle extends ChangeNotifier {
       if (s.uuid == serviceUuid) targetService = s;
     }
     if (targetService == null) {
-      throw Exception(
-          'No se encontró el servicio del lightstick. ¿Es un V1 prendido?');
+      throw Exception('No se encontró el servicio del lightstick. ¿Es un V1?');
     }
 
     _rxChar = null;
@@ -592,9 +608,8 @@ class NachimbongBle extends ChangeNotifier {
         // con el mismo PIN: invalidarlo y forzar verificación de
         // color completa en el siguiente intento.
         _logLine('Primer A5 tras el handshake SIN ACK: la sesión no '
-            'quedó autorizada. PIN recordado invalidado; el '
+            'quedó autorizada. Se conserva el PIN recordado; el '
             'siguiente intento pedirá verificación de color.');
-        await _invalidateStoredPin();
         _forceColorVerification = true;
         throw Exception('El lightstick no aceptó el primer color '
             'tras el handshake. Se invalidó el PIN recordado; '
@@ -609,6 +624,7 @@ class NachimbongBle extends ChangeNotifier {
     // notificaciones). Sin tramas B2: nunca respondieron en vivo.
     await _initBattery();
 
+    _resetHint = null;
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
     _startKeepAlive();
@@ -655,6 +671,7 @@ class NachimbongBle extends ChangeNotifier {
         Timer.periodic(const Duration(seconds: 4), (_) async {
       if (_state != NachimbongState.connected) return;
       if (!_ledOn || !_fixedPresetMode || _showActive) return;
+      if (DateTime.now().isBefore(_quietUntil)) return;
       try {
         // Sin log por latido: solo se registra si falla, para no
         // llenar el registro (tope 200 líneas) de heartbeats.
@@ -912,9 +929,9 @@ class NachimbongBle extends ChangeNotifier {
     }
     if (!stickHasPin && stored != null) {
       _logLine('El stick reporta PIN 0 0 pero la app recordaba '
-          '${stored.$1} ${stored.$2}: PIN recordado inválido, se '
-          'borra y se hace verificación de color (caso oficial).');
-      await _invalidateStoredPin();
+          '${stored.$1} ${stored.$2}: se conserva el PIN '
+          'recordado (la verificación re-registra el mismo) y '
+          'se hace verificación de color (caso oficial).');
     } else if (stickHasPin && !forceVerification) {
       _logLine(stored == null
           ? 'El stick tiene PIN pero la app no lo conoce: '
@@ -1009,8 +1026,7 @@ class NachimbongBle extends ChangeNotifier {
       throw Exception('Verificación de color cancelada o sin respuesta.');
     }
     if (chosen != target.preset) {
-      throw Exception(
-          'Color incorrecto. Prende el lightstick e inténtalo de nuevo.');
+      throw Exception('Color incorrecto. Inténtalo de nuevo.');
     }
 
     _setState(NachimbongState.handshaking);
@@ -1058,22 +1074,6 @@ class NachimbongBle extends ChangeNotifier {
     }
   }
 
-  /// Borra el PIN recordado (memoria y almacén): ya no sirve para
-  /// confirmar, la próxima conexión hace verificación completa.
-  Future<void> _invalidateStoredPin() async {
-    _lastPin1 = null;
-    _lastPin2 = null;
-    final store = _savedDevices;
-    final mac = connectedMac;
-    if (store == null || mac == null) return;
-    try {
-      if (!store.loaded) await store.load();
-      await store.clearPin(mac);
-    } catch (e) {
-      _logLine('No se pudo borrar el PIN recordado: $e');
-    }
-  }
-
   /// Envía B7 y espera la respuesta; hasta 3 intentos, con 3 s
   /// de pausa entre cada uno.
   Future<List<int>> _requestB7() async {
@@ -1093,7 +1093,7 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('Sin respuesta al B7.');
     }
     throw Exception('El lightstick no respondió. Acércalo, revisa que '
-        'esté prendido y que no esté vinculado en los ajustes de '
+        'tenga baterías y que no esté vinculado en los ajustes de '
         'Bluetooth de Android.');
   }
 
@@ -1141,7 +1141,7 @@ class NachimbongBle extends ChangeNotifier {
         final remaining = deadline.difference(DateTime.now());
         if (remaining <= Duration.zero) {
           throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
-              'con el lightstick cerca y prendido.');
+              'con el lightstick cerca.');
         }
         // Reusar la espera armada antes de escribir; solo crear una
         // nueva al seguir esperando tras una respuesta de otro paso.
@@ -1153,7 +1153,7 @@ class NachimbongBle extends ChangeNotifier {
         _adCompleter = null;
         if (frame.isEmpty) {
           throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
-              'con el lightstick cerca y prendido.');
+              'con el lightstick cerca.');
         }
       }
       final resultado = frame.length > 3 ? frame[3] : 0;
@@ -1164,7 +1164,7 @@ class NachimbongBle extends ChangeNotifier {
           '${frame.length > 6 ? frame[6] : '-'})');
       if (resultado != 1) {
         throw Exception('El lightstick rechazó el emparejamiento '
-            '(resultado $resultado). Apágalo, préndelo e inténtalo '
+            '(resultado $resultado). Quítale las baterías y vuelve a ponérselas para reiniciarlo e inténtalo '
             'de nuevo.');
       }
       if (framePaso == paso) return frame;
@@ -1204,7 +1204,20 @@ class NachimbongBle extends ChangeNotifier {
         'desconectar. Heartbeat apagado para no pisarlo.');
     _fixedPresetMode = false;
     _stopKeepAlive();
+    await waitForWriteQueueIdle();
+    _a4Waiter = Completer<List<int>>();
     final acked = await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
+    final rx = await _a4Waiter!.future.timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => <int>[],
+    );
+    _a4Waiter = null;
+    _logLine(rx.isEmpty
+        ? 'Efecto nativo: sin RX A4 en 2 s (la oficial tampoco '
+            'espera respuesta: doParty/doTherapy/doCandle/'
+            'doTwoColor/doRainbow mandan solo FF A4 01 <modo> FF, '
+            'sin precursor).'
+        : 'Efecto nativo: RX A4 ${_hex(rx)}.');
     if (!acked) {
       _logLine('Efecto nativo: el A4 quedó SIN ACK; la '
           'sesión sigue viva, elige un color para seguir.');
@@ -1313,6 +1326,9 @@ class NachimbongBle extends ChangeNotifier {
           '${opcode.toRadixString(16).toUpperCase()}: '
           '${_hex(data)} (${allZero ? 'payload en ceros, sin datos '
               'de concierto' : 'payload con datos'})');
+    } else if (opcode == 0xA4) {
+      final waiter = _a4Waiter;
+      if (waiter != null && !waiter.isCompleted) waiter.complete(data);
     } else if (opcode == 0xB4) {
       _logLine('Versión firmware: $data');
       final completer = _b4Completer;
@@ -1471,7 +1487,12 @@ class NachimbongBle extends ChangeNotifier {
   void _scheduleColorFlush() {
     if (_colorFlushTimer != null) return;
     final sinceLast = DateTime.now().difference(_lastColorSentAt);
-    const minGap = Duration(milliseconds: 250);
+    final pendingPreset = _pendingColor?.preset;
+    final minGap = Duration(
+        milliseconds:
+            pendingPreset != null && warmPresets.contains(pendingPreset)
+                ? 500
+                : 250);
     final wait = sinceLast >= minGap ? Duration.zero : minGap - sinceLast;
     _colorFlushTimer = Timer(wait, () async {
       _colorFlushTimer = null;
@@ -1628,8 +1649,19 @@ class NachimbongBle extends ChangeNotifier {
   /// acababa de pedir: azul -> rojo quedaba SIN ACK y la
   /// conexión moría. Ahora: usuario primero, heartbeat
   /// descartable, y colores A5 en cola se coalescen al último.
+  /// Espera a que la cola de escrituras quede vacía y sin
+  /// trama en vuelo (cambio de efecto, A4): nada se solapa.
+  Future<void> waitForWriteQueueIdle() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 4));
+    while ((_writePumping || _writeQueue.isNotEmpty) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    _logLine('Cola BLE drenada: sin tramas en vuelo.');
+  }
+
   Future<bool> _write(List<int> bytes,
-      {bool heartbeat = false, bool coalesceColor = false}) {
+      {bool heartbeat = false, bool coalesceColor = false, int? preset}) {
     if (heartbeat && (_writePumping || _writeQueue.isNotEmpty)) {
       // Latido descartado: ya hay actividad, no hace falta.
       return Future<bool>.value(true);
@@ -1642,8 +1674,8 @@ class NachimbongBle extends ChangeNotifier {
       }
       _writeQueue.removeWhere((q) => q.coalesceColor);
     }
-    final item =
-        _QueuedWrite(bytes, heartbeat: heartbeat, coalesceColor: coalesceColor);
+    final item = _QueuedWrite(bytes,
+        heartbeat: heartbeat, coalesceColor: coalesceColor, preset: preset);
     if (heartbeat) {
       _writeQueue.add(item);
     } else {
@@ -1665,6 +1697,15 @@ class NachimbongBle extends ChangeNotifier {
     _writePumping = true;
     try {
       while (_writeQueue.isNotEmpty) {
+        // Silencio tras preset cálido: ninguna trama (ni
+        // heartbeat) sale hasta que asiente el color.
+        final quietLeft = _quietUntil.difference(DateTime.now());
+        if (quietLeft > Duration.zero) {
+          _logLine('Silencio cálido: esperando '
+              '${quietLeft.inMilliseconds} ms antes de la '
+              'siguiente trama.');
+          await Future.delayed(quietLeft);
+        }
         final item = _writeQueue.removeAt(0);
         final watch = Stopwatch()..start();
         // La escritura real nunca se abandona: aunque el ACK
@@ -1683,6 +1724,18 @@ class NachimbongBle extends ChangeNotifier {
               'SIN ACK en 2000 ms; esperando a que el GATT '
               'libere antes de la siguiente trama)');
           if (!item.completer.isCompleted) item.completer.complete(false);
+          // SIN ACK: parar de mandar. Se descartan colores y
+          // heartbeats en cola (nada de tormenta de reintentos)
+          // y la UI pide reinicio físico.
+          _resetHint = tr('connectFailed');
+          notifyListeners();
+          for (final queued
+              in _writeQueue.where((q) => q.coalesceColor || q.heartbeat)) {
+            if (!queued.completer.isCompleted) {
+              queued.completer.complete(false);
+            }
+          }
+          _writeQueue.removeWhere((q) => q.coalesceColor || q.heartbeat);
           try {
             await raw;
           } catch (_) {
@@ -1697,6 +1750,15 @@ class NachimbongBle extends ChangeNotifier {
           continue;
         }
         if (!item.completer.isCompleted) item.completer.complete(acked);
+        if (acked && _resetHint != null) {
+          _resetHint = null;
+          notifyListeners();
+        }
+        if (item.preset != null && warmPresets.contains(item.preset)) {
+          _quietUntil = DateTime.now().add(const Duration(milliseconds: 1500));
+          _logLine('Preset cálido ${item.preset} confirmado: '
+              'silencio de 1.5 s sin tramas (ni heartbeat).');
+        }
         await Future.delayed(const Duration(milliseconds: 100));
       }
     } finally {
@@ -1744,7 +1806,11 @@ class NachimbongBle extends ChangeNotifier {
       await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
     }
     final acked = await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
-        heartbeat: heartbeat, coalesceColor: coalesce);
+        heartbeat: heartbeat, coalesceColor: coalesce, preset: preset);
+    if (!acked) {
+      _resetHint = tr('connectFailed');
+      notifyListeners();
+    }
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
     _presetAckCounts[preset] = acked
         ? (ack: counts.ack + 1, sinAck: counts.sinAck)
@@ -1798,7 +1864,7 @@ class NachimbongBle extends ChangeNotifier {
 /// Una trama en espera en la cola de escrituras BLE.
 class _QueuedWrite {
   _QueuedWrite(this.bytes,
-      {this.heartbeat = false, this.coalesceColor = false});
+      {this.heartbeat = false, this.coalesceColor = false, this.preset});
 
   final List<int> bytes;
 
@@ -1808,6 +1874,9 @@ class _QueuedWrite {
   /// Color A5 del usuario/show: si llega otro color antes de
   /// que salga, este se descarta y solo sale el último.
   final bool coalesceColor;
+
+  /// Preset A5 de la trama, para el silencio tras cálidos.
+  final int? preset;
 
   final Completer<bool> completer = Completer<bool>();
 }
