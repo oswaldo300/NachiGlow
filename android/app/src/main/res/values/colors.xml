@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#5C0108</color>
+    <!-- Splash/start background: same crimson as the icon background,
+         so the start screen has no black bands around the logo. -->
+    <color name="splash_background">#5C0108</color>
 </resources>

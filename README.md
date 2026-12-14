@@ -88,11 +88,17 @@ flutter run
 ```
 
 To regenerate the launcher icon after replacing
-`assets/images/app_logo.png` with a full-bleed logo:
+`assets/images/app_logo.png` with the logo:
 
 ```bash
 dart run flutter_launcher_icons
+flutter run
 ```
+
+The adaptive icon keeps the logo inside the safe zone (12% inset)
+so round and squircle masks do not crop it, and both the icon
+background and the splash/start screen use the logo's crimson
+(`#5C0108`), so there is no black frame or black bands.
 
 ## Troubleshooting
 

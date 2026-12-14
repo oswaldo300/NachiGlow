@@ -35,12 +35,14 @@ flutter:
 # To regenerate it: save the full-bleed logo as
 # assets/images/app_logo.png and run, on a PC with Flutter:
 #   dart run flutter_launcher_icons
-# The foreground is full-bleed with no inset and the background
-# matches the logo's crimson edge, so the icon has no black frame.
+# The foreground sits inside the adaptive-icon safe zone (12% inset)
+# so the logo is not cropped by round/squircle masks, and the
+# background matches the logo's crimson edge, so no black frame shows.
+# The splash screen uses the same crimson (see values/colors.xml).
 flutter_launcher_icons:
   android: true
   ios: false
   image_path: "assets/images/app_logo.png"
   adaptive_icon_background: "#5C0108"
   adaptive_icon_foreground: "assets/images/app_logo.png"
-  adaptive_icon_foreground_inset: 0
+  adaptive_icon_foreground_inset: 12
