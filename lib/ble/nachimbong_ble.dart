@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -863,8 +862,67 @@ class NachimbongBle extends ChangeNotifier {
               'verificación de color y registro nuevo.');
     }
 
-    // Verificación de color + registro AD, como la app oficial.
-    final target = colorChoices[Random().nextInt(colorChoices.length)];
+    // Verificación de color + registro AD, como la app oficial:
+    // un solo color preview y 4 opciones en pantalla para elegir.
+    // Robustez (14 dic 2026): los previews cálidos (rojo 1,
+    // ámbar 3) quedaron SIN ACK y tumbaron la conexión, mientras
+    // los fríos (azul 20, verde 10) sí respondieron. Por eso los
+    // candidatos van fríos primero y, si un preview no recibe
+    // ACK, se reintenta con el siguiente color en vez de cancelar
+    // la verificación al primer fallo.
+    final cold = colorChoices
+        .where((c) => c.preset == 20 || c.preset == 10)
+        .toList()
+      ..shuffle();
+    final warm = colorChoices
+        .where((c) => c.preset == 1 || c.preset == 3)
+        .toList()
+      ..shuffle();
+    final candidates = [...cold, ...warm];
+    _verificationOptions = [];
+    _colorCompleter = Completer<int>();
+    _setState(NachimbongState.verifyingColor);
+    _logLine('Verificación de color: el lightstick va a prender de un '
+        'color, toca ese color en pantalla.');
+    ColorChoice? target;
+    for (var i = 0; i < candidates.length; i++) {
+      final candidate = candidates[i];
+      if (_colorCompleter!.isCompleted) break;
+      _logLine('Verificación: intento ${i + 1} de '
+          '${candidates.length}, preview preset ${candidate.preset} '
+          '(${candidate.name})...');
+      bool acked;
+      try {
+        // Preview de verificación: variante 02, como la oficial.
+        acked = await _sendPresetFrame(candidate.preset, variant: 0x02);
+      } catch (e) {
+        acked = false;
+        _logLine('Verificación: preview preset ${candidate.preset} '
+            'falló ($e).');
+      }
+      if (acked) {
+        target = candidate;
+        _logLine('Verificación: preview preset ${candidate.preset} '
+            '(${candidate.name}) con ACK; ese color se muestra en '
+            'pantalla para elegir.');
+        break;
+      }
+      _logLine('Verificación: preview preset ${candidate.preset} '
+          '(${candidate.name}) SIN ACK; '
+          '${i + 1 < candidates.length ? 'reintentando con otro color...' : 'sin más colores por probar.'}');
+      if (_device == null) {
+        _logLine('Verificación: la conexión se perdió durante el '
+            'preview; no se puede reintentar en esta sesión.');
+        break;
+      }
+    }
+    if (target == null) {
+      _colorCompleter = null;
+      _verificationOptions = [];
+      throw Exception('Verificación de color sin respuesta: ningún '
+          'preview recibió ACK. Acerca el lightstick, revisa sus '
+          'baterías e inténtalo de nuevo.');
+    }
     _lastPreset = target.preset;
     _lastRgb = [
       (target.argb >> 16) & 0xFF,
@@ -872,12 +930,7 @@ class NachimbongBle extends ChangeNotifier {
       target.argb & 0xFF,
     ];
     _verificationOptions = List.of(colorChoices);
-    _colorCompleter = Completer<int>();
-    _setState(NachimbongState.verifyingColor);
-    _logLine('Verificación de color: el lightstick va a prender de un '
-        'color, toca ese color en pantalla.');
-    // Preview de verificación: variante 02, como la oficial.
-    await _sendPresetFrame(target.preset, variant: 0x02);
+    notifyListeners();
 
     final chosen = await _colorCompleter!.future.timeout(
       const Duration(seconds: 120),
