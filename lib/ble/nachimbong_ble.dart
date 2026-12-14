@@ -135,7 +135,7 @@ class NachimbongBle extends ChangeNotifier {
   /// verdad prende.
   static const List<ColorChoice> realColors = [
     ColorChoice(1, 0xFFD90429, 'Rojo'),
-    ColorChoice(3, 0xFFFF6D00, 'Naranja'),
+    ColorChoice(2, 0xFFFF5B00, 'Naranja'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul'),
   ];
@@ -1480,25 +1480,20 @@ class NachimbongBle extends ChangeNotifier {
   /// Coalescencia: máximo 4 tramas por segundo, solo el color
   /// más reciente, para no inundar el enlace.
   Future<void> setRgb(int r, int g, int b) {
+    // Restaurado de la versión estable 10/10 (d4a6fe9): mapear
+    // al preset más cercano de la tabla completa de 28, no a
+    // los 4 colores reales. El mapeo a realColors concentraba
+    // todo en presets 1/3/10/20 (naranja salía como preset 3
+    // ámbar en vez del preset 2 de la estable) y coincidió con
+    // bloqueos en naranja/rojo fijo y en shows (14 dic 2026).
     _ledOn = true;
     _fixedPresetMode = true;
-    final realNow = nearestRealColor(r, g, b);
-    if (_ledLit &&
-        _pendingColor == null &&
-        _currentPresetSent == realNow.preset) {
+    _lastRgb = [r & 0xFF, g & 0xFF, b & 0xFF];
+    final preset = nearestPreset(r, g, b);
+    _lastPreset = preset;
+    if (_ledLit && preset == _currentPresetSent && _pendingColor == null) {
       return Future<void>.value();
     }
-    // Solo hay 4 colores reales: todo pedido se mapea al
-    // alcanzable más cercano y se guarda ese, para que la UI,
-    // los shows y el heartbeat hablen del mismo color.
-    final real = nearestRealColor(r, g, b);
-    _lastRgb = [
-      (real.argb >> 16) & 0xFF,
-      (real.argb >> 8) & 0xFF,
-      real.argb & 0xFF,
-    ];
-    final preset = real.preset;
-    _lastPreset = preset;
     _pendingColor = (preset: preset, r: r & 0xFF, g: g & 0xFF, b: b & 0xFF);
     final completer = _pendingColorCompleter ??= Completer<void>();
     _scheduleColorFlush();
@@ -1636,8 +1631,7 @@ class NachimbongBle extends ChangeNotifier {
     // FF C8 00 FF, FF CA 00 FF). C5/C7/C9 son ESCRITURAS de
     // datos de control de concierto: no se prueban, podrían
     // dejar el stick en un estado de concierto.
-    _logLine('Diagnóstico: probando comandos de concierto de '
-        'solo lectura C3/C6/C8/CA...');
+    _logLine('=== CONCERT PROBE START (solo lectura C3/C6/C8/CA) ===');
     final results = <({String code, bool responded, String detail})>[];
     for (final opcode in [0xC3, 0xC6, 0xC8, 0xCA]) {
       final code = opcode.toRadixString(16).toUpperCase();
@@ -1653,12 +1647,12 @@ class NachimbongBle extends ChangeNotifier {
       );
       _diagWaiters.remove(opcode);
       if (frame.isEmpty) {
-        _logLine('Diagnóstico $code: SIN RESPUESTA (timeout 2 s).');
+        _logLine('CONCERT PROBE $code RX: SIN RESPUESTA (timeout 2 s).');
         results.add((code: code, responded: false, detail: 'timeout'));
       } else {
         final payload = frame.length > 3 ? frame.sublist(3) : <int>[];
         final allZero = payload.every((b) => b == 0);
-        _logLine('Diagnóstico $code: RESPONDIÓ ${_hex(frame)} '
+        _logLine('CONCERT PROBE $code RX: ${_hex(frame)} '
             '(${allZero ? 'payload en ceros' : 'payload con datos'}).');
         results.add((
           code: code,
@@ -1668,8 +1662,8 @@ class NachimbongBle extends ChangeNotifier {
       }
     }
     final answered = results.where((r) => r.responded).length;
-    _logLine('Diagnóstico: terminó. Respondieron $answered de '
-        '${results.length} comandos de concierto.');
+    _logLine('=== CONCERT PROBE END: respondieron $answered de '
+        '${results.length} (C3/C6/C8/CA) ===');
     return results;
   }
 
