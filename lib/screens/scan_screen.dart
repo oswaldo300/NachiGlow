@@ -36,10 +36,7 @@ class ScanScreen extends StatefulWidget {
 
 class _ScanScreenState extends State<ScanScreen> {
   final PageController _pageController = PageController();
-  final ScrollController _logScrollController = ScrollController();
   int _page = 0;
-  bool _showLog = false;
-  int _lastLogLength = 0;
 
   NachimbongBle get ble => widget.ble;
 
@@ -75,20 +72,11 @@ class _ScanScreenState extends State<ScanScreen> {
   void dispose() {
     widget.savedDevices.removeListener(_onSavedChanged);
     _pageController.dispose();
-    _logScrollController.dispose();
     super.dispose();
   }
 
   /// Baja el registro hasta la última línea cuando llegan mensajes
   /// nuevos o al abrirlo, para que siempre se vea lo más reciente.
-  void _scrollLogToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_logScrollController.hasClients) {
-        _logScrollController
-            .jumpTo(_logScrollController.position.maxScrollExtent);
-      }
-    });
-  }
 
   void _onTapV1() {
     final busy = ble.state == NachimbongState.connecting ||
@@ -212,20 +200,11 @@ class _ScanScreenState extends State<ScanScreen> {
     // tarjetas + estado + lista + registro nunca desborden.
     final carouselHeight =
         (MediaQuery.sizeOf(context).height * 0.38).clamp(260, 330).toDouble();
-    // Alto cómodo para leer el registro completo sin que lo tape nada.
-    final logHeight =
-        (MediaQuery.sizeOf(context).height * 0.30).clamp(200, 280).toDouble();
-
     // Si ya está en Mis lightsticks, no se repite en
     // Dispositivos encontrados.
     final foundResults = ble.scanResults
         .where((r) => widget.savedDevices.byMac(r.device.remoteId.str) == null)
         .toList();
-
-    if (_showLog && ble.log.length != _lastLogLength) {
-      _lastLogLength = ble.log.length;
-      _scrollLogToBottom();
-    }
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -470,64 +449,6 @@ class _ScanScreenState extends State<ScanScreen> {
                           );
                         },
                       ),
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() => _showLog = !_showLog);
-                        if (_showLog) _scrollLogToBottom();
-                      },
-                      icon: Icon(
-                          _showLog ? Icons.expand_less : Icons.expand_more),
-                      label: Text(_showLog ? tr('hideLog') : tr('showLog')),
-                    ),
-                    if (_showLog) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 20),
-                              tooltip: tr('deleteLog'),
-                              onPressed: ble.clearLog,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        height: logHeight,
-                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              const Color(0xFF1A0308).withOpacity(0.70),
-                              Colors.white.withOpacity(0.03),
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(
-                            color: kCrimson.withOpacity(0.22),
-                          ),
-                        ),
-                        child: ble.log.isEmpty
-                            ? Text(tr('noMessages'),
-                                style: TextStyle(color: Colors.white54))
-                            : ListView.builder(
-                                controller: _logScrollController,
-                                itemCount: ble.log.length,
-                                itemBuilder: (context, i) => SelectableText(
-                                  ble.log[i],
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 11,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ],
                     const SizedBox(height: 12),
                   ],
                 ],

@@ -37,9 +37,14 @@ class _ControlScreenState extends State<ControlScreen> {
           ble.lastRgb[0], ble.lastRgb[1], ble.lastRgb[2])
       .argb);
   bool _isOn = true;
-  bool _showLog = false;
   String? _busyAction;
-  int? _selectedPreset;
+  // Preset seleccionado inicial: el que el servicio ya aplicó
+  // (p. ej. el color de la verificación), para que el aro no
+  // amanezca en rojo cuando el stick prendió azul.
+  late int? _selectedPreset =
+      NachimbongBle.realColors.any((c) => c.preset == ble.lastPreset)
+          ? ble.lastPreset
+          : null;
 
   /// Dúo activo del aro (dos colores vecinos en el borde).
   (ColorChoice, ColorChoice)? _duo;
@@ -108,7 +113,18 @@ class _ControlScreenState extends State<ControlScreen> {
   }
 
   void _onBleChange() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // Sincronizar con el color que el servicio reaplicó tras
+    // reconectar, sin mandar ningún comando nuevo.
+    if (!_engine.isRunning &&
+        NachimbongBle.realColors.any((c) => c.preset == ble.lastPreset) &&
+        _selectedPreset != ble.lastPreset) {
+      _selectedPreset = ble.lastPreset;
+      _color = Color(NachimbongBle.nearestRealColor(
+              ble.lastRgb[0], ble.lastRgb[1], ble.lastRgb[2])
+          .argb);
+    }
+    setState(() {});
   }
 
   void _onEngineChange() {
@@ -252,19 +268,21 @@ class _ControlScreenState extends State<ControlScreen> {
                         selected: _selectedPreset,
                         duo: _duo,
                         onPick: (choice) {
-                          if (_busyAction != null) return;
-                          _run('color', () async {
+                          // Sin guarda de "ocupado": un toque de
+                          // color nunca se pierde; la UI se mueve
+                          // al instante y la cola BLE serializa.
+                          final c = Color(choice.argb);
+                          setState(() {
+                            _color = c;
+                            _isOn = true;
+                            _selectedPreset = choice.preset;
+                            _duo = null;
+                          });
+                          () async {
                             await _engine.stop();
-                            final c = Color(choice.argb);
                             await ble.setPreset(choice.preset,
                                 rgb: [c.red, c.green, c.blue]);
-                            setState(() {
-                              _color = c;
-                              _isOn = true;
-                              _selectedPreset = choice.preset;
-                              _duo = null;
-                            });
-                          });
+                          }();
                         },
                         onDuo: (a, b) {
                           if (_busyAction != null) return;
@@ -680,14 +698,6 @@ class _ControlScreenState extends State<ControlScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                TextButton.icon(
-                  onPressed: () => setState(() => _showLog = !_showLog),
-                  icon: Icon(_showLog ? Icons.expand_less : Icons.expand_more),
-                  label: Text(_showLog ? tr('hideLog') : tr('showLog')),
-                  style: TextButton.styleFrom(foregroundColor: _redLight),
-                ),
-                if (_showLog) _LogCard(log: ble.log, onClear: ble.clearLog),
               ],
             ),
           ),
@@ -1115,78 +1125,6 @@ class _RedSlider extends StatelessWidget {
   }
 }
 
-/// Registro BLE con copiar, borrar y desplazamiento automático.
-class _LogCard extends StatefulWidget {
-  const _LogCard({required this.log, required this.onClear});
-
-  final List<String> log;
-  final VoidCallback onClear;
-
-  @override
-  State<_LogCard> createState() => _LogCardState();
-}
-
-class _LogCardState extends State<_LogCard> {
-  final ScrollController _scroll = ScrollController();
-
-  @override
-  void didUpdateWidget(_LogCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.log.length != oldWidget.log.length) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) {
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return _GlassCard(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 20),
-                tooltip: tr('deleteLog'),
-                onPressed: widget.onClear,
-              ),
-            ],
-          ),
-          SizedBox(
-            height: 220,
-            child: widget.log.isEmpty
-                ? Text(tr('noMessages'),
-                    style: TextStyle(color: Colors.white54))
-                : ListView.builder(
-                    controller: _scroll,
-                    itemCount: widget.log.length,
-                    itemBuilder: (context, i) => SelectableText(
-                      widget.log[i],
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Siguiente estado de una posición de secuencia: cicla los
 /// 4 colores reales y luego apagado (null).
 Color? _nextSequenceColor(Color? current) {
@@ -1198,7 +1136,6 @@ Color? _nextSequenceColor(Color? current) {
   return Color(NachimbongBle.realColors[idx + 1].argb);
 }
 
-/// Círculo de posición de secuencia; apagada se ve hueca.
 class _SequenceDot extends StatelessWidget {
   const _SequenceDot({required this.color, required this.onTap});
 
@@ -1342,19 +1279,15 @@ class _ColorRingState extends State<_ColorRing> {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: _angle),
-              duration: _dragAngle != null
-                  ? Duration.zero
-                  : const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-              builder: (_, animatedAngle, __) => CustomPaint(
-                size: const Size(_size, _size),
-                painter: _ColorRingPainter(
-                  selected: widget.selected,
-                  angle: animatedAngle,
-                  duo: duo != null,
-                ),
+            // Ángulo directo, sin tween: la bolita sigue el dedo
+            // 1:1. El tween anterior peleaba con el arrastre y
+            // daba la vuelta larga al cruzar el borde superior.
+            CustomPaint(
+              size: const Size(_size, _size),
+              painter: _ColorRingPainter(
+                selected: widget.selected,
+                angle: _angle,
+                duo: duo != null,
               ),
             ),
             Column(
