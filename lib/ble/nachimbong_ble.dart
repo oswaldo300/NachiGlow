@@ -268,9 +268,12 @@ class NachimbongBle extends ChangeNotifier {
   /// log) que se pisaban entre sí.
   bool _connecting = false;
 
-  /// Cola de escrituras: todas las tramas salen en serie, nunca dos
-  /// writeCharacteristic al mismo tiempo.
-  Future<void> _writeChain = Future<void>.value();
+  /// Cola de escrituras con prioridad: todas las tramas salen en
+  /// serie, nunca dos writeCharacteristic al mismo tiempo. Los
+  /// comandos del usuario van antes que el heartbeat, y el
+  /// heartbeat se descarta si ya hay algo en vuelo o en cola.
+  final List<_QueuedWrite> _writeQueue = [];
+  bool _writePumping = false;
 
   /// Último preset usado (por defecto rojo, preset 1; el 0 es
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
@@ -599,7 +602,7 @@ class NachimbongBle extends ChangeNotifier {
         // probó el 14 dic 2026 y dejó el LED sin responder a
         // colores posteriores: fuera del camino normal.
         final acked = await _sendPresetFrame(_lastPreset,
-            variant: 0x02, quiet: true);
+            variant: 0x02, quiet: true, heartbeat: true);
         if (!acked) {
           _logLine('Heartbeat: preset SIN ACK; '
               'la conexión puede estar cayéndose.');
@@ -1125,6 +1128,12 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> _cleanupConnection() async {
     _stopKeepAlive();
     _cancelPendingRgb();
+    // Tramas de la sesión anterior no deben salir en la
+    // siguiente conexión.
+    for (final queued in _writeQueue) {
+      if (!queued.completer.isCompleted) queued.completer.complete(false);
+    }
+    _writeQueue.clear();
     _bufferedAdFrame = null;
     _failPending();
     await _rxNotifySub?.cancel();
@@ -1249,7 +1258,7 @@ class NachimbongBle extends ChangeNotifier {
     _ledLit = true;
     _logLine('Show → preset $preset (${presets[preset].name}) '
         'vía A5 variante 02');
-    _sendPresetFrame(preset, variant: 0x02, quiet: true)
+    _sendPresetFrame(preset, variant: 0x02, quiet: true, coalesce: true)
         .catchError((Object e) {
       _logLine('Show: escritura de preset falló: $e');
       return false;
@@ -1349,7 +1358,8 @@ class NachimbongBle extends ChangeNotifier {
       // atoraba la cola segundos y los TX salían tarde en ráfaga.
       // La trama queda encolada en serie y el completer se libera
       // ya; un fallo de escritura solo se registra.
-      _sendPresetFrame(pending.preset, variant: 0x02, quiet: true)
+      _sendPresetFrame(pending.preset,
+              variant: 0x02, quiet: true, coalesce: true)
           .catchError((Object e) {
         _logLine('Escritura de color falló: $e');
         return false;
@@ -1389,7 +1399,7 @@ class NachimbongBle extends ChangeNotifier {
     _ledLit = true;
     _logLine('→ Color preset $index (${presets[index].name}) vía A5 '
         'variante 02');
-    await _sendPresetFrame(index, variant: 0x02);
+    await _sendPresetFrame(index, variant: 0x02, coalesce: true);
   }
 
   /// Brillo 0-10, experimental: manda solo el A3 oficial
@@ -1446,59 +1456,108 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Utilidades ----------------
 
-  /// Encola la trama: todas las escrituras salen en serie con una
-  /// pausa de 100 ms entre cada una, nunca en paralelo. La pausa
-  /// era de 40 ms; se subió porque las caídas llegaban segundos
-  /// después de ráfagas de comandos.
-  /// true si la escritura recibió ACK de GATT; false si quedó
-  /// SIN ACK (timeout de 2 s).
-  Future<bool> _write(List<int> bytes) {
-    final task = _writeChain.then((_) async {
-      final acked = await _writeNow(bytes);
-      await Future.delayed(const Duration(milliseconds: 100));
-      return acked;
-    });
-    // La cadena sigue aunque esta escritura falle; el error sí llega
-    // a quien llamó a _write.
-    _writeChain = task.then<void>((_) {}, onError: (_) {});
-    return task;
+  /// Encola la trama con prioridad. El ACK de GATT es solo
+  /// diagnóstico: si no llega en 2 s se reporta SIN ACK a quien
+  /// llamó, pero la cola NO sigue hasta que la escritura real
+  /// termina o falla. Antes el timeout abandonaba el future y
+  /// la siguiente escritura entraba con el GATT ocupado
+  /// (ERROR_GATT_WRITE_REQUEST_BUSY 201 en vivo, 14 dic 2026),
+  /// y el heartbeat encolado pisaba el color que el usuario
+  /// acababa de pedir: azul -> rojo quedaba SIN ACK y la
+  /// conexión moría. Ahora: usuario primero, heartbeat
+  /// descartable, y colores A5 en cola se coalescen al último.
+  Future<bool> _write(List<int> bytes,
+      {bool heartbeat = false, bool coalesceColor = false}) {
+    if (heartbeat && (_writePumping || _writeQueue.isNotEmpty)) {
+      // Latido descartado: ya hay actividad, no hace falta.
+      return Future<bool>.value(true);
+    }
+    if (coalesceColor) {
+      // Solo importa el último color pedido: los A5 de color que
+      // aún esperan en cola ya no salen.
+      for (final queued in _writeQueue.where((q) => q.coalesceColor)) {
+        if (!queued.completer.isCompleted) queued.completer.complete(false);
+      }
+      _writeQueue.removeWhere((q) => q.coalesceColor);
+    }
+    final item = _QueuedWrite(bytes,
+        heartbeat: heartbeat, coalesceColor: coalesceColor);
+    if (heartbeat) {
+      _writeQueue.add(item);
+    } else {
+      // Antes que cualquier heartbeat encolado, detrás de los
+      // demás comandos del usuario/control ya en espera.
+      final firstHeartbeat =
+          _writeQueue.indexWhere((q) => q.heartbeat);
+      if (firstHeartbeat < 0) {
+        _writeQueue.add(item);
+      } else {
+        _writeQueue.insert(firstHeartbeat, item);
+      }
+    }
+    _pumpWrites();
+    return item.completer.future;
   }
 
-  Future<bool> _writeNow(List<int> bytes) async {
+  Future<void> _pumpWrites() async {
+    if (_writePumping) return;
+    _writePumping = true;
+    try {
+      while (_writeQueue.isNotEmpty) {
+        final item = _writeQueue.removeAt(0);
+        final watch = Stopwatch()..start();
+        // La escritura real nunca se abandona: aunque el ACK
+        // tarde más de 2 s, ninguna otra trama entra hasta que
+        // esta termina o la conexión se cae y la hace fallar.
+        final raw = _writeRaw(item.bytes);
+        bool acked;
+        try {
+          await raw.timeout(const Duration(seconds: 2));
+          acked = true;
+          _logLine('→ TX: ${_hex(item.bytes)} '
+              '(con respuesta, ${watch.elapsedMilliseconds} ms)');
+        } on TimeoutException {
+          acked = false;
+          _logLine('→ TX: ${_hex(item.bytes)} (con respuesta, '
+              'SIN ACK en 2000 ms; esperando a que el GATT '
+              'libere antes de la siguiente trama)');
+          if (!item.completer.isCompleted) item.completer.complete(false);
+          try {
+            await raw;
+          } catch (_) {
+            // La caída de conexión libera el GATT; el error ya
+            // se reportó como SIN ACK a quien llamó.
+          }
+          continue;
+        } catch (e) {
+          if (!item.completer.isCompleted) {
+            item.completer.completeError(e);
+          }
+          continue;
+        }
+        if (!item.completer.isCompleted) item.completer.complete(acked);
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+    } finally {
+      _writePumping = false;
+    }
+  }
+
+  Future<void> _writeRaw(List<int> bytes) async {
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
     // Escritura CON respuesta, como la app oficial:
     // writeRXCharacteristic nunca cambia el tipo de escritura, así
     // que Android usa WRITE_TYPE_DEFAULT (con confirmación GATT).
-    // Preferir sin respuesta hacía que el stick ignorara los
-    // comandos de control. Cada trama TX queda en el registro con
-    // su duración: en vivo una escritura sin ack atoró la cola
-    // segundos (mapeos registrados a las :51, TX hasta las :55),
-    // así que hay timeout de 2 s y la cola sigue aunque una
-    // escritura se quede colgada.
     final bool withoutResponse;
-    final String kind;
     if (props.write) {
       withoutResponse = false;
-      kind = 'con respuesta';
     } else if (props.writeWithoutResponse) {
       withoutResponse = true;
-      kind = 'sin respuesta, único tipo';
     } else {
       throw StateError('La característica 92a4 no permite escribir.');
     }
-    final watch = Stopwatch()..start();
-    try {
-      await _rxChar!
-          .write(bytes, withoutResponse: withoutResponse)
-          .timeout(const Duration(seconds: 2));
-      _logLine('→ TX: ${_hex(bytes)} ($kind, ${watch.elapsedMilliseconds} ms)');
-      return true;
-    } on TimeoutException {
-      _logLine('→ TX: ${_hex(bytes)} ($kind, SIN ACK en 2000 ms; '
-          'la cola sigue)');
-      return false;
-    }
+    await _rxChar!.write(bytes, withoutResponse: withoutResponse);
   }
 
   /// Manda un preset A5 y registra el conteo ACK/SIN ACK de ese
@@ -1514,13 +1573,19 @@ class NachimbongBle extends ChangeNotifier {
   /// aunque todas las escrituras tuvieron ACK. El heartbeat NO
   /// usa híbrido (repite solo 01) para no parpadear cada 4 s.
   Future<bool> _sendPresetFrame(int preset,
-      {int variant = 0x01, bool quiet = false, bool hybrid = false}) async {
+      {int variant = 0x01,
+      bool quiet = false,
+      bool hybrid = false,
+      bool heartbeat = false,
+      bool coalesce = false}) async {
     if (hybrid && variant == 0x01) {
       _logLine('→ A5 preset $preset variante 02+01');
       await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
     }
-    final acked =
-        await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
+    final acked = await _write(
+        [0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
+        heartbeat: heartbeat,
+        coalesceColor: coalesce);
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
     _presetAckCounts[preset] = acked
         ? (ack: counts.ack + 1, sinAck: counts.sinAck)
@@ -1570,4 +1635,22 @@ class NachimbongBle extends ChangeNotifier {
     _connSub?.cancel();
     super.dispose();
   }
+}
+
+
+/// Una trama en espera en la cola de escrituras BLE.
+class _QueuedWrite {
+  _QueuedWrite(this.bytes,
+      {this.heartbeat = false, this.coalesceColor = false});
+
+  final List<int> bytes;
+
+  /// Latido de keep-alive: prioridad baja y descartable.
+  final bool heartbeat;
+
+  /// Color A5 del usuario/show: si llega otro color antes de
+  /// que salga, este se descarta y solo sale el último.
+  final bool coalesceColor;
+
+  final Completer<bool> completer = Completer<bool>();
 }
