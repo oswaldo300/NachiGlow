@@ -167,6 +167,10 @@ class NachimbongBle extends ChangeNotifier {
   BluetoothDevice? get device => _device;
 
   BluetoothCharacteristic? _rxChar;
+
+  /// Mapa GATT completo de la última conexión, para re-loguearlo
+  /// en el diagnóstico (el registro tiene tope de 200 líneas).
+  List<String> _gattMap = [];
   BluetoothCharacteristic? _txChar;
 
   /// Característica estándar de batería (180f/2a19), si el stick
@@ -417,14 +421,18 @@ class NachimbongBle extends ChangeNotifier {
 
     await _logBondState(device);
     final services = await device.discoverServices();
+    _gattMap = [];
     for (final s in services) {
-      _logLine('Servicio ${s.uuid}');
+      _gattMap.add('Servicio ${s.uuid}');
       for (final c in s.characteristics) {
         final p = c.properties;
-        _logLine('  Caract. ${c.uuid} '
+        _gattMap.add('  Caract. ${c.uuid} '
             'read=${p.read} write=${p.write} '
             'writeNoResp=${p.writeWithoutResponse} notify=${p.notify}');
       }
+    }
+    for (final line in _gattMap) {
+      _logLine(line);
     }
 
     BluetoothService? targetService;
@@ -770,6 +778,7 @@ class NachimbongBle extends ChangeNotifier {
     final b7 = await _requestB7();
     final pin1 = b7.length > 10 ? b7[10] : 0;
     final pin2 = b7.length > 11 ? b7[11] : 0;
+    _logLine('Handshake B7: respuesta ${_hex(b7)}');
     _logLine('PIN guardado en el lightstick: $pin1 $pin2');
 
     // La verificación forzada se consume aquí: corre la de color
@@ -782,7 +791,9 @@ class NachimbongBle extends ChangeNotifier {
 
     if (!forceVerification && (pin1 != 0 || pin2 != 0)) {
       // Ya tiene PIN: confirmar directo con el PIN leído del B7.
-      await Future.delayed(const Duration(seconds: 1));
+      _logLine('Esperando 2 s antes de confirmar AD '
+          '(delay de la app oficial, experimento 14 dic 2026).');
+      await Future.delayed(const Duration(seconds: 2));
       _logLine('→ AD: confirmar PIN guardado');
       await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
       _logLine('Handshake AD completo.');
@@ -801,7 +812,9 @@ class NachimbongBle extends ChangeNotifier {
         _logLine('PIN recordado para este lightstick: '
             '${stored.$1} ${stored.$2}. Confirmando sin colores...');
         try {
-          await Future.delayed(const Duration(seconds: 1));
+          _logLine('Esperando 2 s antes de confirmar AD '
+              '(delay de la app oficial, experimento 14 dic 2026).');
+          await Future.delayed(const Duration(seconds: 2));
           _logLine('→ AD: confirmar PIN recordado');
           await _sendAdAndWaitPaso(
             [0xFF, 0xAD, 0x03, 0x02, stored.$1, stored.$2, 0xFF],
@@ -866,7 +879,9 @@ class NachimbongBle extends ChangeNotifier {
     final newPin2 = reg.length > 6 ? reg[6] : 0;
     _logLine('PIN nuevo recibido: $newPin1 $newPin2');
 
-    await Future.delayed(const Duration(seconds: 1));
+    _logLine('Esperando 2 s antes de confirmar AD '
+        '(delay de la app oficial, experimento 14 dic 2026).');
+    await Future.delayed(const Duration(seconds: 2));
     _logLine('→ AD: confirmar PIN nuevo');
     await _sendAdAndWaitPaso(
         [0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF], 2);
@@ -935,6 +950,7 @@ class NachimbongBle extends ChangeNotifier {
       {Duration timeout = const Duration(seconds: 10)}) async {
     _bufferedAdFrame = null;
     _adCompleter = Completer<List<int>>();
+    _logLine('Handshake AD: enviando paso $paso, trama ${_hex(frame)}');
     try {
       await _write(frame);
     } catch (_) {
@@ -984,6 +1000,10 @@ class NachimbongBle extends ChangeNotifier {
       }
       final resultado = frame.length > 3 ? frame[3] : 0;
       final framePaso = frame.length > 4 ? frame[4] : 0;
+      _logLine('Handshake AD: respuesta ${_hex(frame)} '
+          '(resultado=$resultado, paso=$framePaso, '
+          'pin=${frame.length > 5 ? frame[5] : '-'} '
+          '${frame.length > 6 ? frame[6] : '-'})');
       if (resultado != 1) {
         throw Exception('El lightstick rechazó el emparejamiento '
             '(resultado $resultado). Apágalo, préndelo e inténtalo '
@@ -1108,6 +1128,16 @@ class NachimbongBle extends ChangeNotifier {
         // _waitAdPaso la consuma en vez de perderla.
         _bufferedAdFrame = data;
       }
+    } else if (opcode == 0xC3 ||
+        opcode == 0xC6 ||
+        opcode == 0xC8 ||
+        opcode == 0xCA) {
+      final payload = data.length > 3 ? data.sublist(3) : <int>[];
+      final allZero = payload.every((b) => b == 0);
+      _logLine('Diagnóstico RX '
+          '${opcode.toRadixString(16).toUpperCase()}: '
+          '${_hex(data)} (${allZero ? 'payload en ceros, sin datos '
+              'de concierto' : 'payload con datos'})');
     } else if (opcode == 0xB4) {
       _logLine('Versión firmware: $data');
       final completer = _b4Completer;
@@ -1331,6 +1361,42 @@ class NachimbongBle extends ChangeNotifier {
     await _write([0xFF, 0xA3, 0x01, _lastBrightness, 0xFF]);
   }
 
+
+  /// Diagnóstico de solo lectura del controlData de asiento
+  /// (concierto): pide C3 (asiento), C6, C8 y CA (interactive
+  /// data) con las tramas exactas de la app oficial
+  /// (PlaceResultActivity: FF C3 00 FF, FF C6 00 FF,
+  /// FF C8 00 FF, FF CA 00 FF). No escribe ningún dato: solo
+  /// lee, para saber si el stick guarda datos de concierto o
+  /// ceros. Las respuestas RX quedan completas en el registro.
+  Future<void> runSeatDiagnostic() async {
+    if (_state != NachimbongState.connected) {
+      throw StateError('No conectado al lightstick.');
+    }
+    _logLine('Diagnóstico: mapa GATT completo '
+        '(${_gattMap.length} líneas):');
+    for (final line in _gattMap) {
+      _logLine(line);
+    }
+    final hasNordicUart = _gattMap.any(
+        (l) => l.toLowerCase().contains('6e400001'));
+    _logLine(hasNordicUart
+        ? 'Diagnóstico: SÍ hay servicio Nordic UART 6E400001.'
+        : 'Diagnóstico: no hay servicio Nordic UART 6E400001 '
+            '(tipo Candybong) en este lightstick.');
+    _logLine('Diagnóstico: leyendo controlData de asiento '
+        '(solo lectura C3/C6/C8/CA)...');
+    for (final opcode in [0xC3, 0xC6, 0xC8, 0xCA]) {
+      _logLine('Diagnóstico → pedir '
+          '${opcode.toRadixString(16).toUpperCase()}');
+      await _write([0xFF, opcode, 0x00, 0xFF]);
+      // Dar tiempo a que llegue la respuesta RX antes de la
+      // siguiente petición, para que el registro se lea en orden.
+      await Future.delayed(const Duration(milliseconds: 800));
+    }
+    _logLine('Diagnóstico: peticiones enviadas. Revisa las '
+        'respuestas RX C3/C6/C8/CA en este registro.');
+  }
 
   /// Reinicia el lightstick.
   Future<void> reset() async {

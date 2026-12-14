@@ -721,6 +721,19 @@ class _ControlScreenState extends State<ControlScreen> {
                 style: TextButton.styleFrom(foregroundColor: _redLight),
               ),
               if (_showLog) _LogCard(log: ble.log, onClear: ble.clearLog),
+              TextButton.icon(
+                onPressed: () async {
+                  setState(() => _showLog = true);
+                  try {
+                    await ble.runSeatDiagnostic();
+                  } catch (e) {
+                    ble.logEffect('Diagnóstico no corrió: $e');
+                  }
+                },
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Diagnóstico de asiento (solo lectura)'),
+                style: TextButton.styleFrom(foregroundColor: _redLight),
+              ),
             ],
           ),
         ),
