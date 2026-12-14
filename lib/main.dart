@@ -304,7 +304,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     if (_ble.state == NachimbongState.connected) {
-      return ControlScreen(ble: _ble);
+      return ControlScreen(ble: _ble, settings: widget.settings);
     }
     return ScanScreen(
       settings: widget.settings,

@@ -21,9 +21,10 @@ Color get _redLight => kCrimsonLight;
 /// Diseño premium sobre negro OLED puro: tarjetas de cristal,
 /// orbe luminoso con el color actual y acentos carmesí.
 class ControlScreen extends StatefulWidget {
-  const ControlScreen({super.key, required this.ble});
+  const ControlScreen({super.key, required this.ble, required this.settings});
 
   final NachimbongBle ble;
+  final AppSettings settings;
 
   @override
   State<ControlScreen> createState() => _ControlScreenState();
@@ -84,7 +85,11 @@ class _ControlScreenState extends State<ControlScreen> {
       _revealSeq++;
     });
   }
+
   bool _celebrating = true;
+  bool _reordering = false;
+  Timer? _sleepTimer;
+  int? _sleepMinutes;
 
   NachimbongBle get ble => widget.ble;
 
@@ -123,6 +128,7 @@ class _ControlScreenState extends State<ControlScreen> {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
     _engine.removeListener(_onEngineChange);
     ble.removeListener(_onBleChange);
     _engine.dispose();
@@ -182,6 +188,7 @@ class _ControlScreenState extends State<ControlScreen> {
         await _engine.stop(restoreFixed: true);
         return;
       }
+      if (mode == LightMode.therapy) _speed = 0.5;
       _engine.speed = _speed;
       _engine.fade = _fade;
       _engine.sequenceColors = List.of(_sequenceColors);
@@ -191,14 +198,57 @@ class _ControlScreenState extends State<ControlScreen> {
     });
   }
 
-  /// Modo autónomo A4: manda el efecto nativo y desconecta a
-  /// propósito; el efecto sigue en el lightstick sin conexión.
-  Future<void> _startAutonomous(int mode, String name) async {
-    await _run('autonomo', () async {
+  void _setSleepTimer(int? minutes) {
+    _sleepTimer?.cancel();
+    setState(() => _sleepMinutes = minutes);
+    if (minutes == null) return;
+    _sleepTimer = Timer(Duration(minutes: minutes), () async {
+      if (!mounted) return;
       await _engine.stop();
-      await ble.startAutonomousMode(mode, name);
+      try {
+        await ble.powerOff();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _isOn = false;
+          _sleepMinutes = null;
+        });
+      }
     });
   }
+
+  static const _modeMeta = <String, (LightMode, String, IconData, String)>{
+    'strobe': (LightMode.strobe, 'flash', Icons.flash_on, 'flashDesc'),
+    'breathing': (LightMode.breathing, 'breathing', Icons.air, 'breathingDesc'),
+    'party': (LightMode.party, 'party', Icons.celebration, 'partyDesc'),
+    'rainbow': (LightMode.rainbow, 'rainbow', Icons.waves, 'rainbowDesc'),
+    'rotations': (
+      LightMode.rotations,
+      'rotations',
+      Icons.rotate_right,
+      'rotationsDesc'
+    ),
+    'gradient': (
+      LightMode.gradient,
+      'gradient',
+      Icons.blur_linear,
+      'gradientDesc'
+    ),
+    'therapy': (LightMode.therapy, 'therapy', Icons.spa, 'therapyDesc'),
+    'candle': (
+      LightMode.candle,
+      'candle',
+      Icons.local_fire_department,
+      'candleDesc'
+    ),
+    'twoColor': (
+      LightMode.twoColor,
+      'twoColor',
+      Icons.gradient,
+      'twoColorDesc'
+    ),
+    'music': (LightMode.music, 'music', Icons.music_note, 'musicDesc'),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -316,18 +366,21 @@ class _ControlScreenState extends State<ControlScreen> {
                             onDuo: (a, b) {
                               if (_busyAction != null) return;
                               _run('duo', () async {
-                                _engine.sequenceColors = [
+                                // Dúo = alternancia estricta de esos
+                                // 2 colores (motor twoColor), NO
+                                // degradado: el fundido mezclaba
+                                // presets intermedios y salían
+                                // todos los colores.
+                                _engine.twoColors = [
                                   Color(a.argb),
                                   Color(b.argb),
-                                  null,
-                                  null,
                                 ];
                                 setState(() {
                                   _duo = (a, b);
                                   _selectedPreset = null;
                                   _isOn = true;
                                 });
-                                await _engine.start(LightMode.gradient);
+                                await _engine.start(LightMode.twoColor);
                               });
                             },
                           ),
@@ -341,119 +394,96 @@ class _ControlScreenState extends State<ControlScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('flash'),
-                              icon: Icons.flash_on,
-                              selected: showMode == LightMode.strobe,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.strobe),
-                            ),
-                            description: tr('flashDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('breathing'),
-                              icon: Icons.air,
-                              selected: showMode == LightMode.breathing,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.breathing),
-                            ),
-                            description: tr('breathingDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('party'),
-                              icon: Icons.celebration,
-                              selected: showMode == LightMode.party,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.party),
-                            ),
-                            description: tr('partyDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('rainbow'),
-                              icon: Icons.waves,
-                              selected: showMode == LightMode.rainbow,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.rainbow),
-                            ),
-                            description: tr('rainbowDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('rotations'),
-                              icon: Icons.rotate_right,
-                              selected: showMode == LightMode.rotations,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.rotations),
-                            ),
-                            description: tr('rotationsDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('gradient'),
-                              icon: Icons.blur_linear,
-                              selected: showMode == LightMode.gradient,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.gradient),
-                            ),
-                            description: tr('gradientDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('therapy'),
-                              icon: Icons.spa,
-                              selected: showMode == LightMode.therapy,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.therapy),
-                            ),
-                            description: tr('therapyDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('candle'),
-                              icon: Icons.local_fire_department,
-                              selected: showMode == LightMode.candle,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.candle),
-                            ),
-                            description: tr('candleDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('twoColor'),
-                              icon: Icons.gradient,
-                              selected: showMode == LightMode.twoColor,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.twoColor),
-                            ),
-                            description: tr('twoColorDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('music'),
-                              icon: Icons.music_note,
-                              selected: showMode == LightMode.music,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startShow(LightMode.music),
-                            ),
-                            description: tr('musicDesc'),
-                            last: true,
+                          for (var mi = 0;
+                              mi < widget.settings.modeOrder.length;
+                              mi++)
+                            Builder(builder: (context) {
+                              final key = widget.settings.modeOrder[mi];
+                              final meta = _modeMeta[key]!;
+                              return GestureDetector(
+                                onLongPress: () =>
+                                    setState(() => _reordering = true),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _EffectRow(
+                                        pill: _Pill(
+                                          label: tr(meta.$2),
+                                          icon: meta.$3,
+                                          selected: showMode == meta.$1,
+                                          onTap:
+                                              _busyAction != null || _reordering
+                                                  ? null
+                                                  : () => _startShow(meta.$1),
+                                        ),
+                                        description: tr(meta.$4),
+                                        last: mi ==
+                                            widget.settings.modeOrder.length -
+                                                1,
+                                      ),
+                                    ),
+                                    if (_reordering) ...[
+                                      IconButton(
+                                        icon: const Icon(Icons.arrow_upward,
+                                            size: 18),
+                                        onPressed: mi == 0
+                                            ? null
+                                            : () {
+                                                final order = List.of(
+                                                    widget.settings.modeOrder);
+                                                final tmp = order[mi - 1];
+                                                order[mi - 1] = order[mi];
+                                                order[mi] = tmp;
+                                                widget.settings
+                                                    .setModeOrder(order);
+                                                setState(() {});
+                                              },
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.arrow_downward,
+                                            size: 18),
+                                        onPressed: mi ==
+                                                widget.settings.modeOrder
+                                                        .length -
+                                                    1
+                                            ? null
+                                            : () {
+                                                final order = List.of(
+                                                    widget.settings.modeOrder);
+                                                final tmp = order[mi + 1];
+                                                order[mi + 1] = order[mi];
+                                                order[mi] = tmp;
+                                                widget.settings
+                                                    .setModeOrder(order);
+                                                setState(() {});
+                                              },
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            }),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  tr('reorderHint'),
+                                  style: const TextStyle(
+                                      color: Colors.white38, fontSize: 11.5),
+                                ),
+                              ),
+                              if (_reordering)
+                                TextButton(
+                                  onPressed: () =>
+                                      setState(() => _reordering = false),
+                                  child: Text(tr('reorderDone')),
+                                ),
+                            ],
                           ),
                           // Selectores solo en efectos multicolor.
-                          if (showMode == LightMode.gradient) ...[
+                          if (showMode == LightMode.gradient ||
+                              showMode == LightMode.rotations) ...[
                             const SizedBox(height: 18),
                             Text(
                               tr('sequencePick'),
@@ -636,66 +666,48 @@ class _ControlScreenState extends State<ControlScreen> {
                       ),
                     ),
                     const SizedBox(height: 22),
-                    _CollapsibleSection(
-                      title: tr('nativeFx'),
-                      subtitle: tr('nativeFxHint'),
+                    const SizedBox(height: 22),
+                    _GlassCard(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 14),
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('party'),
-                              icon: Icons.celebration,
-                              selected: false,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startAutonomous(1, tr('party')),
-                            ),
-                            description: tr('nativePartyDesc'),
+                          Row(
+                            children: [
+                              const Icon(Icons.bedtime_outlined,
+                                  color: Colors.white70),
+                              const SizedBox(width: 12),
+                              Text(
+                                tr('sleepTimer'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ],
                           ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('therapy'),
-                              icon: Icons.spa,
-                              selected: false,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startAutonomous(2, tr('therapy')),
-                            ),
-                            description: tr('nativeTherapyDesc'),
+                          const SizedBox(height: 4),
+                          Text(
+                            tr('sleepTimerHint'),
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 12),
                           ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('candle'),
-                              icon: Icons.local_fire_department,
-                              selected: false,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startAutonomous(4, tr('candle')),
-                            ),
-                            description: tr('nativeCandleDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('twoColor'),
-                              icon: Icons.gradient,
-                              selected: false,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startAutonomous(5, tr('twoColor')),
-                            ),
-                            description: tr('nativeTwoDesc'),
-                          ),
-                          _EffectRow(
-                            pill: _Pill(
-                              label: tr('rainbow'),
-                              icon: Icons.waves,
-                              selected: false,
-                              onTap: _busyAction != null
-                                  ? null
-                                  : () => _startAutonomous(6, tr('rainbow')),
-                            ),
-                            description: tr('nativeRainbowDesc'),
-                            last: true,
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              ChoiceChip(
+                                label: Text(tr('sleepOff')),
+                                selected: _sleepMinutes == null,
+                                onSelected: (_) => _setSleepTimer(null),
+                              ),
+                              for (final m in [10, 30, 60])
+                                ChoiceChip(
+                                  label: Text(tr('minutesShort')
+                                      .replaceAll('{n}', '$m')),
+                                  selected: _sleepMinutes == m,
+                                  onSelected: (_) => _setSleepTimer(m),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -722,8 +734,8 @@ class _ControlScreenState extends State<ControlScreen> {
                                 child: Text(
                                   '${tr('battery')}: '
                                   '${ble.batteryEstimatePercent}% · '
-                                  '${ble.batteryUsageHours.toStringAsFixed(1)} '
-                                  '${tr('batteryUsageHours')}',
+                                  '${(ble.batteryUsageSeconds / 60).round()} '
+                                  '${tr('batteryUsageMinutes')}',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w600),
                                 ),
@@ -771,9 +783,8 @@ class _ControlScreenState extends State<ControlScreen> {
                   },
                   builder: (context, t, _) {
                     final size = MediaQuery.sizeOf(context);
-                    final maxR =
-                        math.sqrt(size.width * size.width +
-                            size.height * size.height);
+                    final maxR = math.sqrt(
+                        size.width * size.width + size.height * size.height);
                     return CustomPaint(
                       painter: _ColorRevealPainter(
                         color: _revealColor!,
@@ -1104,60 +1115,6 @@ class _EffectRow extends StatelessWidget {
   }
 }
 
-/// Sección desplegable para no bajar tanto en la pantalla:
-/// título tocable que expande/colapsa su contenido.
-class _CollapsibleSection extends StatefulWidget {
-  const _CollapsibleSection({
-    required this.title,
-    required this.child,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final Widget child;
-
-  @override
-  State<_CollapsibleSection> createState() => _CollapsibleSectionState();
-}
-
-class _CollapsibleSectionState extends State<_CollapsibleSection> {
-  bool _open = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _open = !_open),
-          child: Row(
-            children: [
-              Expanded(child: _SectionTitle(widget.title)),
-              Icon(
-                _open ? Icons.expand_less : Icons.expand_more,
-                color: Colors.white54,
-              ),
-            ],
-          ),
-        ),
-        if (_open) ...[
-          if (widget.subtitle != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              widget.subtitle!,
-              style: const TextStyle(color: Colors.white54, fontSize: 13),
-            ),
-          ],
-          const SizedBox(height: 10),
-          _GlassCard(child: widget.child),
-        ],
-      ],
-    );
-  }
-}
-
 /// Círculo de color con brillo y anillo de selección animado.
 class _GlossyDot extends StatelessWidget {
   const _GlossyDot({
@@ -1382,9 +1339,15 @@ class _ColorRingState extends State<_ColorRing> {
       if (c.preset == widget.selected) current = c;
     }
     final duo = widget.duo;
+    String colorName(ColorChoice c) => switch (c.preset) {
+          1 => tr('colorRed'),
+          3 => tr('colorYellow'),
+          10 => tr('colorGreen'),
+          _ => tr('colorBlue'),
+        };
     final label = duo != null
-        ? '${duo.$1.name} + ${duo.$2.name}'
-        : (current?.name ?? tr('swipeTap'));
+        ? '${colorName(duo.$1)} + ${colorName(duo.$2)}'
+        : (current == null ? tr('swipeTap') : colorName(current));
     // Listener (no GestureDetector): el arrastre continuo no
     // compite en la arena de gestos con el scroll de la
     // pantalla, así el indicador sigue el dedo en tiempo

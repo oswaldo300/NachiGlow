@@ -134,7 +134,7 @@ class NachimbongBle extends ChangeNotifier {
   // del verde (10 % 4 = 2) y el 3 en la naranja.
   static const List<ColorChoice> realColors = [
     ColorChoice(1, 0xFFD90429, 'Rojo'),
-    ColorChoice(3, 0xFFFF8B00, 'Naranja'),
+    ColorChoice(3, 0xFFFFB300, 'Amarillo'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul'),
   ];
@@ -1100,33 +1100,6 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('Color elegido en pantalla: preset $preset');
       completer.complete(preset);
     }
-  }
-
-  /// Modo nativo autónomo A4: manda el efecto de fábrica
-  /// (1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow) y
-  /// desconecta a propósito, dejando el efecto corriendo en el
-  /// firmware del lightstick sin depender de la conexión.
-  /// Experimental: en pruebas anteriores las A4 envenenaron la
-  /// sesión (el stick dejó de responder a comandos siguientes),
-  /// pero aquí ya no se manda nada después, que es justo el uso
-  /// que falta probar. No dispara auto-reconexión.
-  Future<void> startAutonomousMode(int mode, String name) async {
-    if (_state != NachimbongState.connected) {
-      throw StateError('No conectado al lightstick.');
-    }
-    _logLine('→ Modo autónomo A4: $name (FF A4 01 $mode FF). '
-        'Desconectando a propósito; el efecto queda corriendo '
-        'en el lightstick.');
-    await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
-    // Darle un respiro para que arranque el efecto antes de soltar.
-    await Future.delayed(const Duration(milliseconds: 800));
-    _intentionalDisconnect = true;
-    _reconnecting = false;
-    _stopKeepAlive();
-    await _cleanupConnection();
-    _setState(NachimbongState.disconnected);
-    _logLine('Desconectado a propósito (modo autónomo $name). '
-        'Sin auto-reconexión.');
   }
 
   Future<void> disconnect() async {

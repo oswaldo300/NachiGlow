@@ -116,6 +116,9 @@ class LightShowEngine extends ChangeNotifier {
       if (picked.length >= 2) colors = picked;
     }
     await stop();
+    // Therapy arranca siempre suave: 0.5x por defecto
+    // (el slider puede subirlo ya corriendo).
+    if (mode == LightMode.therapy) speed = 0.5;
     activeMode = mode;
     if (color != null) baseColor = color;
     _phase = 0;
@@ -238,10 +241,17 @@ class LightShowEngine extends ChangeNotifier {
   /// Periodo base 4 s a 1x.
   void _tickGradient() {
     if (colors.length < 2) return;
-    _phase += 0.1 * speed / 4.0; // 0.1 s por tick
-    if (_phase >= 1) _phase -= 1;
-    final t = _phase < 0.5 ? _phase * 2 : 2 - _phase * 2;
-    final c = Color.lerp(colors[0], colors[1], t) ?? colors[0];
+    // Recorre TODOS los colores elegidos abajo, en orden,
+    // fundiendo de uno al siguiente y del último al primero.
+    // (Antes solo fundía colors[0]<->colors[1] e ignoraba el
+    // resto de selectores.)
+    _phase += 0.1 * speed / 4.0; // 0.1 s por tick, 4 s por tramo
+    if (_phase >= colors.length) _phase -= colors.length;
+    final i = _phase.floor() % colors.length;
+    final t = _phase - _phase.floor();
+    final from = colors[i];
+    final to = colors[(i + 1) % colors.length];
+    final c = Color.lerp(from, to, t) ?? from;
     _sendRgb(c);
   }
 
@@ -302,20 +312,20 @@ class LightShowEngine extends ChangeNotifier {
       _effectWait--;
       return;
     }
-    final roll = _random.nextInt(10);
-    if (roll == 0) {
+    final roll = _random.nextInt(10); // parpadeo bien visible
+    if (roll <= 1) {
       // Apagón corto e irregular (200-500 ms).
       _effectWait = ((_random.nextInt(4) + 2) / speed).round().clamp(1, 8);
       _effectPreset = 0;
       _sendOff();
-    } else if (roll <= 2) {
+    } else if (roll <= 4) {
       // Caída a rojo un instante (300-600 ms).
       _effectWait = ((_random.nextInt(4) + 3) / speed).round().clamp(1, 10);
       _effectPreset = 1;
       _sendPreset(1);
     } else {
-      // Naranja sostenido, tramo irregular (0.5-1.4 s).
-      _effectWait = ((_random.nextInt(10) + 5) / speed).round().clamp(2, 24);
+      // Naranja sostenido, tramo irregular corto (0.3-0.8 s).
+      _effectWait = ((_random.nextInt(6) + 3) / speed).round().clamp(2, 16);
       _effectPreset = 3;
       _sendPreset(3);
     }
@@ -418,7 +428,6 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-
   Future<void> _sendOff() async {
     if (_writing) return;
     _writing = true;
@@ -457,7 +466,9 @@ class MusicReactive extends ChangeNotifier {
   /// Nivel de volumen normalizado 0..1, para mostrarlo en la UI.
   double level = 0;
 
-  double _ema = -50; // promedio móvil de la amplitud (dBFS)
+  double _ema = -50; // promedio lento (fondo) de amplitud (dBFS)
+  double _emaFast = -50; // promedio rápido (ataque)
+  double _prevFast = -50;
   double _hue = 0;
   DateTime _lastBeat = DateTime.fromMillisecondsSinceEpoch(0);
   bool _writing = false;
@@ -477,6 +488,8 @@ class MusicReactive extends ChangeNotifier {
       path: path,
     );
     _ema = -50;
+    _emaFast = -50;
+    _prevFast = -50;
     isListening = true;
     notifyListeners();
     _ampSub = _recorder
@@ -501,13 +514,22 @@ class MusicReactive extends ChangeNotifier {
     level = ((current + 60) / 60).clamp(0.0, 1.0);
     notifyListeners();
 
-    // Promedio móvil del volumen.
-    _ema = _ema * 0.9 + current * 0.1;
-
-    // Golpe: la amplitud sube de golpe sobre el promedio.
+    // Detección de golpe por ataque (onset), no solo volumen:
+    // promedio rápido contra fondo lento + derivada positiva.
+    // Un golpe de bajo sube el nivel de golpe en <100 ms; una
+    // voz o un fundido suben lento y no disparan. La API de
+    // amplitud no da espectro, así que el ataque rápido es el
+    // mejor proxy del golpe sin capturar PCM crudo.
+    _prevFast = _emaFast;
+    _emaFast = _emaFast * 0.45 + current * 0.55;
+    _ema = _ema * 0.94 + current * 0.06;
+    final attack = _emaFast - _prevFast; // dB por muestra (100 ms)
+    final overFloor = _emaFast - _ema;
     final now = DateTime.now();
-    final isBeat =
-        current > _ema + 7 && now.difference(_lastBeat).inMilliseconds > 180;
+    final isBeat = attack > 2.2 &&
+        overFloor > 4.5 &&
+        current > -42 &&
+        now.difference(_lastBeat).inMilliseconds > 220;
     if (isBeat) {
       _lastBeat = now;
       _hue = (_hue + _beatHueStep) % 360;
@@ -529,7 +551,6 @@ class MusicReactive extends ChangeNotifier {
       _writing = false;
     }
   }
-
 
   @override
   void dispose() {
