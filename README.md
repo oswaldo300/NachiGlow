@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/images/app_logo.png" alt="NachiGlow logo" width="220" />
+<img src="assets/images/logo_full.png" alt="NachiGlow logo" width="220" />
 
 # NachiGlow
 
