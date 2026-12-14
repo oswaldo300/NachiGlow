@@ -249,7 +249,7 @@ class _ScanScreenState extends State<ScanScreen> {
                         ),
                         transitionsBuilder: (_, animation, __, child) {
                           final slide = Tween<Offset>(
-                            begin: const Offset(0.18, 0),
+                            begin: const Offset(-1, 0),
                             end: Offset.zero,
                           ).animate(CurvedAnimation(
                             parent: animation,
@@ -414,16 +414,15 @@ class _ScanScreenState extends State<ScanScreen> {
                           borderRadius: BorderRadius.circular(24),
                           border: Border.all(color: Colors.white10),
                         ),
-                        child: const Column(
+                        child: Column(
                           children: [
-                            Icon(Icons.bluetooth_searching,
+                            const Icon(Icons.bluetooth_searching,
                                 size: 30, color: Colors.white38),
-                            SizedBox(height: 10),
+                            const SizedBox(height: 10),
                             Text(
-                              'Nada por aquí todavía. Prende tu lightstick '
-                              'y acércalo: la búsqueda ya está corriendo.',
+                              tr('nothingYet'),
                               textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.white54),
+                              style: const TextStyle(color: Colors.white54),
                             ),
                           ],
                         ),

@@ -106,11 +106,11 @@ const Map<String, List<String>> _strings = {
     'ライトスティックが接続したときに短いチャイムが鳴ります。'
   ],
   'connectFailed': [
-    'The lightstick is not responding. Turn it off and on again, check its batteries, bring it closer, and make sure no other phone or app is connected to it.',
-    'El lightstick no responde. Apágalo y enciéndelo de nuevo, revisa sus baterías, acércalo y verifica que ningún otro teléfono o app esté conectado a él.',
-    'O lightstick não responde. Desligue e ligue de novo, verifique as baterias, aproxime e confira se nenhum outro telefone ou app está conectado a ele.',
-    '라이트스틱이 응답하지 않습니다. 껐다가 다시 켜고, 배터리를 확인하고, 가까이 가져오고, 다른 휴대폰이나 앱이 연결되어 있지 않은지 확인하세요.',
-    'ライトスティックが応答しません。電源を入れ直し、電池を確認し、近づけて、他のスマホやアプリが接続していないか確認してください。'
+    'The lightstick is not responding. Remove its batteries and put them back to reset it, bring it closer, and make sure no other phone or app is connected to it.',
+    'El lightstick no responde. Quítale las baterías y vuelve a ponérselas para reiniciarlo, acércalo y verifica que ningún otro teléfono o app esté conectado a él.',
+    'O lightstick não responde. Tire as baterias e coloque de volta para reiniciá-lo, aproxime e confira se nenhum outro telefone ou app está conectado a ele.',
+    '라이트스틱이 응답하지 않습니다. 배터리를 뺐다가 다시 넣어 재설정하고, 가까이 가져오고, 다른 휴대폰이나 앱이 연결되어 있지 않은지 확인하세요.',
+    'ライトスティックが応答しません。電池を外して入れ直してリセットし、近づけて、他のスマホやアプリが接続していないか確認してください。'
   ],
   'describeProblem': [
     'Describe your problem in as much detail as possible.',
@@ -193,11 +193,11 @@ const Map<String, List<String>> _strings = {
     '見つかったデバイス'
   ],
   'nothingYet': [
-    'Nothing here yet. Turn on your lightstick and bring it close: search is already running.',
-    'Nada por aquí todavía. Prende tu lightstick y acércalo: la búsqueda ya está corriendo.',
-    'Nada por aqui ainda. Ligue seu lightstick e aproxime: a busca já está rodando.',
-    '아직 아무것도 없습니다. 라이트스틱을 켜고 가까이 가져오세요. 검색이 실행 중입니다.',
-    'まだ何もありません。ライトスティックを点けて近づけてください。検索は実行中です。'
+    'Nothing here yet. Bring your lightstick close: search is already running.',
+    'Nada por aquí todavía. Acerca tu lightstick: la búsqueda ya está corriendo.',
+    'Nada por aqui ainda. Aproxime seu lightstick: a busca já está rodando.',
+    '아직 아무것도 없습니다. 라이트스틱을 가까이 가져오세요. 검색이 실행 중입니다.',
+    'まだ何もありません。ライトスティックを近づけてください。検索は実行中です。'
   ],
   'showLog': [
     'View BLE log',
@@ -345,6 +345,174 @@ const Map<String, List<String>> _strings = {
     '接続準備完了'
   ],
   'modes': ['Modes', 'Modos', 'Modos', '모드', 'モード'],
+  'flash': ['Flash', 'Destello', 'Pisca-pisca', '플래시', 'フラッシュ'],
+  'party': ['Party', 'Fiesta', 'Festa', '파티', 'パーティー'],
+  'rainbow': ['Rainbow', 'Arcoíris', 'Arco-íris', '무지개', '虹'],
+  'therapy': ['Therapy', 'Terapia', 'Terapia', '테라피', 'セラピー'],
+  'candle': ['Candle', 'Vela', 'Vela', '캔들', 'キャンドル'],
+  'twoColor': ['Two Color', 'Dos colores', 'Duas cores', '두 가지 색상', '2色'],
+  'white': ['White', 'Blanco', 'Branco', '흰색', '白'],
+  'flashDesc': [
+    'Fast, regular flashes of the chosen color.',
+    'Destellos regulares y rápidos del color elegido.',
+    'Piscadas regulares e rápidas da cor escolhida.',
+    '선택한 색상이 규칙적이고 빠르게 깜빡입니다.',
+    '選んだ色が規則的に速く点滅します。'
+  ],
+  'breathingDesc': [
+    'Pulses the chosen color, like breathing.',
+    'Pulsa el color elegido, como respiración.',
+    'Pulsa a cor escolhida, como respiração.',
+    '선택한 색상이 호흡처럼 맥동합니다.',
+    '選んだ色が呼吸のように脈動します。'
+  ],
+  'partyDesc': [
+    'Jumps fast between the 4 colors.',
+    'Salta rápido entre los 4 colores.',
+    'Salta rápido entre as 4 cores.',
+    '4가지 색상을 빠르게 오갑니다.',
+    '4色を速く切り替えます。'
+  ],
+  'rainbowDesc': [
+    'Cycles through the 4 colors in order, slowly.',
+    'Recorre los 4 colores en orden, lento.',
+    'Percorre as 4 cores em ordem, devagar.',
+    '4가지 색상을 순서대로 천천히 순환합니다.',
+    '4色を順番にゆっくり巡ります。'
+  ],
+  'rotationsDesc': [
+    'Spins through the 4 colors, faster than Rainbow.',
+    'Gira por los 4 colores, más rápido que Arcoíris.',
+    'Gira pelas 4 cores, mais rápido que Arco-íris.',
+    '무지개보다 빠르게 4가지 색상을 회전합니다.',
+    '虹より速く4色を回転します。'
+  ],
+  'gradientDesc': [
+    'Sequence of up to 4 colors you choose, in order.',
+    'Secuencia de hasta 4 colores que tú eliges, en orden.',
+    'Sequência de até 4 cores que você escolhe, em ordem.',
+    '직접 고른 최대 4가지 색상의 순서입니다.',
+    '選んだ最大4色のシーケンスです。'
+  ],
+  'therapyDesc': [
+    'Changes slowly between colors, to relax.',
+    'Cambia lento entre los colores, para relajarse.',
+    'Muda devagar entre as cores, para relaxar.',
+    '휴식을 위해 색상이 천천히 바뀝니다.',
+    'リラックスできるよう色がゆっくり変わります。'
+  ],
+  'candleDesc': [
+    'Orange lit for long stretches with short irregular blackouts.',
+    'Naranja encendido largo con apagones cortos e irregulares.',
+    'Laranja aceso por longos períodos com apagões curtos e irregulares.',
+    '주황색이 길게 켜지고 짧고 불규칙하게 꺼집니다.',
+    'オレンジが長く灯り、短く不規則に消えます。'
+  ],
+  'twoColorDesc': [
+    'Alternates between exactly two colors.',
+    'Alterna entre exactamente dos colores, ida y vuelta.',
+    'Alterna entre exatamente duas cores.',
+    '정확히 두 가지 색상을 번갈아 표시합니다.',
+    'ちょうど2色を交互に表示します。'
+  ],
+  'musicDesc': [
+    'Reacts to the rhythm with the microphone.',
+    'Reacciona al ritmo con el micrófono.',
+    'Reage ao ritmo com o microfone.',
+    '마이크로 리듬에 반응합니다.',
+    'マイクでリズムに反応します。'
+  ],
+  'sequencePick': [
+    'Gradient / Sequence: up to 4 colors (tap to change, fifth tap turns the slot off)',
+    'Degradado / Secuencia: hasta 4 colores (toca para cambiar, el quinto toque apaga la posición)',
+    'Gradiente / Sequência: até 4 cores (toque para mudar, o quinto toque apaga a posição)',
+    '그라데이션 / 시퀀스: 최대 4가지 색상 (눌러서 변경, 다섯 번째 누르면 꺼짐)',
+    'グラデーション / シーケンス：最大4色（タップで変更、5回目でオフ）'
+  ],
+  'twoColorPick': [
+    'Two Color: exactly 2 colors',
+    'Dos colores: exactamente 2 colores',
+    'Duas cores: exatamente 2 cores',
+    '두 가지 색상: 정확히 2가지',
+    '2色：ちょうど2色'
+  ],
+  'nativeFxHint': [
+    'Experimental: sends the factory effect exactly like the official app, without disconnecting. On this model it may not load; pick a color to return to normal control.',
+    'Experimental: manda el efecto de fábrica tal como la app oficial, sin desconectar. En este modelo puede no cargar; si no se ve, elige un color para volver al control normal.',
+    'Experimental: envia o efeito de fábrica como o app oficial, sem desconectar. Neste modelo pode não carregar; escolha uma cor para voltar ao controle normal.',
+    '실험적 기능: 공식 앱처럼 공장 효과를 보내며 연결을 끊지 않습니다. 이 모델에서는 로드되지 않을 수 있습니다. 색상을 고르면 일반 제어로 돌아갑니다.',
+    '実験的機能：公式アプリと同じ工場効果を送信し、切断しません。このモデルでは読み込まれない場合があります。色を選ぶと通常制御に戻ります。'
+  ],
+  'nativePartyDesc': [
+    'Fast colors.',
+    'Colores rápidos.',
+    'Cores rápidas.',
+    '빠른 색상.',
+    '速い色。'
+  ],
+  'nativeTherapyDesc': [
+    'Smooth transitions.',
+    'Transiciones suaves.',
+    'Transições suaves.',
+    '부드러운 전환.',
+    '滑らかな遷移。'
+  ],
+  'nativeCandleDesc': [
+    'Factory firmware effect.',
+    'Efecto nativo del firmware.',
+    'Efeito nativo do firmware.',
+    '펌웨어 기본 효과.',
+    'ファームウェアのネイティブ効果。'
+  ],
+  'nativeTwoDesc': [
+    'Alternates two colors.',
+    'Alterna dos colores.',
+    'Alterna duas cores.',
+    '두 가지 색상을 번갈아 표시합니다.',
+    '2色を交互に表示します。'
+  ],
+  'nativeRainbowDesc': [
+    'Continuous rainbow.',
+    'Arcoíris continuo.',
+    'Arco-íris contínuo.',
+    '연속 무지개.',
+    '連続した虹。'
+  ],
+  'musicListening': [
+    'Listening... the light dances with the music',
+    'Escuchando... la luz baila con la música',
+    'Ouvindo... a luz dança com a música',
+    '듣는 중... 빛이 음악과 함께 춤춥니다',
+    'リスニング中... 光が音楽と踊ります'
+  ],
+  'micOff': [
+    'The microphone is off',
+    'El micrófono está apagado',
+    'O microfone está desligado',
+    '마이크가 꺼져 있습니다',
+    'マイクはオフです'
+  ],
+  'musicHint': [
+    'The microphone picks up speaker music and concert sound. Each beat changes color.',
+    'El micrófono capta la música del altavoz y el sonido del concierto. Cada golpe cambia de color.',
+    'O microfone capta a música do alto-falante e o som do concerto. Cada batida muda a cor.',
+    '마이크가 스피커 음악과 콘서트 소리를 듣습니다. 박자마다 색상이 바뀝니다.',
+    'マイクがスピーカーの音楽とコンサートの音を拾います。拍ごとに色が変わります。'
+  ],
+  'micPermission': [
+    'Music mode needs microphone permission to hear the rhythm and move the light. Enable it in app settings.',
+    'El modo música necesita permiso de micrófono para escuchar el ritmo y mover la luz. Actívalo en los ajustes de la app.',
+    'O modo música precisa de permissão do microfone para ouvir o ritmo e mover a luz. Ative nas configurações do app.',
+    '음악 모드는 리듬을 듣고 빛을 움직이기 위해 마이크 권한이 필요합니다. 앱 설정에서 허용하세요.',
+    '音楽モードではリズムを聞いて光を動かすためにマイク権限が必要です。アプリ設定で許可してください。'
+  ],
+  'batteryNote': [
+    'may not show the correct charge',
+    'puede no indicar la carga correctamente',
+    'pode não indicar a carga corretamente',
+    '올바른 충전량을 표시하지 않을 수 있습니다',
+    '正しい充電量を表示しない場合があります'
+  ],
   'battery': [
     'Battery (beta)',
     'Batería (beta)',

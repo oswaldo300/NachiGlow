@@ -37,19 +37,29 @@ class ConnectingLightstick extends StatefulWidget {
 }
 
 class _ConnectingLightstickState extends State<ConnectingLightstick>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3200),
   )..repeat();
+
+  late final AnimationController _celebrate = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+  );
+
+  void _startCelebration() {
+    HapticFeedback.mediumImpact();
+    if (widget.soundEnabled) ConnectJingle.play();
+    _celebrate.forward(from: 0);
+  }
 
   @override
   void didUpdateWidget(ConnectingLightstick old) {
     super.didUpdateWidget(old);
     if (widget.state == NachimbongState.connected &&
         old.state != NachimbongState.connected) {
-      HapticFeedback.mediumImpact();
-      if (widget.soundEnabled) ConnectJingle.play();
+      _startCelebration();
     }
   }
 
@@ -58,6 +68,9 @@ class _ConnectingLightstickState extends State<ConnectingLightstick>
   @override
   void initState() {
     super.initState();
+    if (widget.state == NachimbongState.connected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startCelebration());
+    }
     // Toquecitos hápticos al ritmo del balanceo mientras
     // conecta, como el Wii MotionPlus buscando señal.
     _haptics = Timer.periodic(const Duration(milliseconds: 800), (_) {
@@ -70,6 +83,7 @@ class _ConnectingLightstickState extends State<ConnectingLightstick>
   @override
   void dispose() {
     _haptics?.cancel();
+    _celebrate.dispose();
     _anim.dispose();
     super.dispose();
   }
@@ -98,11 +112,23 @@ class _ConnectingLightstickState extends State<ConnectingLightstick>
           animation: _anim,
           builder: (context, child) {
             final tilt = amp * math.sin(_anim.value * 2 * math.pi);
-            return Transform.rotate(
-              angle: tilt,
-              // Pivote en la base del mango, como sostenerlo
-              // de abajo y mecerlo.
-              alignment: const Alignment(0, 0.92),
+            return AnimatedBuilder(
+              animation: _celebrate,
+              builder: (context, child) {
+                // Sacudón Wii al aceptar: derecha-izquierda
+                // rápido y corto (~400 ms), asentándose 100%
+                // vertical, sincronizado con el sonidito.
+                final t = _celebrate.value;
+                final shake = 0.12 * math.sin(t * 3 * math.pi) * (1 - t);
+                return Transform.translate(
+                  offset: Offset(10 * shake / 0.12 * (1 - t), 0),
+                  child: Transform.rotate(
+                    angle: tilt + shake,
+                    alignment: const Alignment(0, 0.92),
+                    child: child,
+                  ),
+                );
+              },
               child: child,
             );
           },
