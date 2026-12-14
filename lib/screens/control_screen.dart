@@ -47,8 +47,13 @@ class _ControlScreenState extends State<ControlScreen> {
   /// 4 colores para los shows (degradado usa los 2 primeros,
   /// personalizado usa los 4). Tocar un círculo lo pinta con el color
   /// actual de la rueda.
+  // Verde + azul primero: el degradado usa los 2 primeros y
+  // antes salía siempre naranja/rojo por el orden por defecto.
   final List<Color> _showColors = [
-    for (final c in NachimbongBle.realColors) Color(c.argb),
+    Color(NachimbongBle.realColors[2].argb), // verde
+    Color(NachimbongBle.realColors[3].argb), // azul
+    Color(NachimbongBle.realColors[0].argb), // rojo
+    Color(NachimbongBle.realColors[1].argb), // naranja
   ];
 
   NachimbongBle get ble => widget.ble;
@@ -455,14 +460,15 @@ class _ControlScreenState extends State<ControlScreen> {
                       description: 'Reacciona al ritmo con el micrófono.',
                       last: true,
                     ),
-                  if (showMode == LightMode.gradient ||
-                      showMode == LightMode.twoColor ||
-                      showMode == LightMode.custom) ...[
+                  // Selectores siempre visibles: se eligen ANTES de
+                  // arrancar el degradado/Two Color/personalizado.
+                  // Antes solo aparecían con el efecto ya corriendo
+                  // y el degradado salía con el par por defecto.
+                  if (true) ...[
                     const SizedBox(height: 18),
                     Text(
-                      showMode == LightMode.gradient
-                          ? 'Colores del degradado (toca uno para cambiarlo entre los 4 reales)'
-                          : 'Colores del show (toca uno para cambiarlo entre los 4 reales)',
+                      'Colores de degradado / Two Color / personalizado '
+                      '(toca uno para cambiarlo entre los 4 reales)',
                       style: const TextStyle(
                           color: Colors.white54, fontSize: 13),
                     ),
@@ -470,7 +476,7 @@ class _ControlScreenState extends State<ControlScreen> {
                     Row(
                       children: [
                         for (var i = 0;
-                            i < (showMode == LightMode.custom ? 4 : 2);
+                            i < 4;
                             i++)
                           Padding(
                             padding: const EdgeInsets.only(right: 12),
@@ -495,6 +501,8 @@ class _ControlScreenState extends State<ControlScreen> {
                                   _showColors[i] = Color(next.argb);
                                   _engine.colors = List.of(_showColors);
                                 });
+                                ble.logEffect(
+                                    'Color de show ${i + 1}: ${next.name}');
                               },
                             ),
                           ),
@@ -1307,28 +1315,98 @@ class _ColorRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final choices = NachimbongBle.realColors;
-    final rect = Offset.zero & size;
-    final stroke = size.width * 0.17;
-    final arcRect = rect.deflate(stroke / 2 + 4);
+    final center = Offset(size.width / 2, size.height / 2);
+    final stroke = size.width * 0.16;
+    final radius = size.width / 2 - stroke / 2 - 6;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final colors = [for (final c in choices) Color(c.argb)];
+
+    // Aro con degradado suave tipo rueda V2: el color fluye
+    // rojo -> naranja -> verde -> azul y cierra el círculo,
+    // pero cada cacho (cuadrante) sigue mandando solo su
+    // color real al tocarlo. Los stops van en el centro de
+    // cada cuadrante, desde arriba en sentido horario.
+    final seam = Color.lerp(colors.last, colors.first, 0.5)!;
+    final gradient = SweepGradient(
+      startAngle: -math.pi / 2,
+      endAngle: -math.pi / 2 + 2 * math.pi,
+      colors: [seam, colors[0], colors[1], colors[2], colors[3], seam],
+      stops: const [0.0, 0.125, 0.375, 0.625, 0.875, 1.0],
+    );
+
+    // Resplandor suave detrás del aro.
+    final glowPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke + 14
+      ..shader = gradient.createShader(rect)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18)
+      ..color = Colors.white.withOpacity(0.35);
+    canvas.drawCircle(center, radius, glowPaint);
+
+    // Aro principal con el degradado.
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..shader = gradient.createShader(rect);
+    canvas.drawCircle(center, radius, ringPaint);
+
+    // Brillo superior: arco blanco translúcido para volumen.
+    final glossPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke * 0.45
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withOpacity(0.18);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius + stroke * 0.22),
+      -math.pi * 0.85,
+      math.pi * 0.7,
+      false,
+      glossPaint,
+    );
+
+    // Segmento seleccionado: arco más grueso y luminoso sobre
+    // su cuadrante, con borde blanco fino.
     final sweep = 2 * math.pi / choices.length;
-    const gap = 0.06; // separación entre segmentos, en radianes
     for (var i = 0; i < choices.length; i++) {
-      final choice = choices[i];
-      final isSelected = choice.preset == selected;
-      final paint = Paint()
+      if (choices[i].preset != selected) continue;
+      final selPaint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? stroke + 8 : stroke
+        ..strokeWidth = stroke + 10
         ..strokeCap = StrokeCap.round
-        ..color = Color(choice.argb)
-            .withOpacity(selected == null || isSelected ? 1.0 : 0.45);
+        ..color = colors[i];
       canvas.drawArc(
-        arcRect,
-        -math.pi / 2 + i * sweep + gap / 2,
-        sweep - gap,
+        rect,
+        -math.pi / 2 + i * sweep + 0.05,
+        sweep - 0.10,
         false,
-        paint,
+        selPaint,
+      );
+      final borderPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white.withOpacity(0.85);
+      canvas.drawArc(
+        Rect.fromCircle(
+            center: center, radius: radius + (stroke + 10) / 2),
+        -math.pi / 2 + i * sweep + 0.05,
+        sweep - 0.10,
+        false,
+        borderPaint,
       );
     }
+
+    // Centro oscuro limpio con borde sutil.
+    final innerRadius = radius - stroke / 2 - 10;
+    final centerPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xFF0D0D10);
+    canvas.drawCircle(center, innerRadius, centerPaint);
+    final centerBorder = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = Colors.white.withOpacity(0.10);
+    canvas.drawCircle(center, innerRadius, centerBorder);
   }
 
   @override
