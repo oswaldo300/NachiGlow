@@ -189,6 +189,45 @@ class AppSettings extends ChangeNotifier {
     try {
       final data = jsonDecode(jsonText) as Map<String, dynamic>;
       if (data['app'] != 'NachiGlow') return false;
+      // Validate saved lightsticks before mutating anything: a
+      // malformed backup must not overwrite the current store.
+      final savedRaw = data['savedLightsticks'];
+      String? savedNormalized;
+      if (savedRaw != null) {
+        if (savedRaw is! String) return false;
+        final decoded = jsonDecode(savedRaw);
+        if (decoded is! List) return false;
+        final macPattern =
+            RegExp(r'^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$');
+        final entries = <Map<String, dynamic>>[];
+        for (final e in decoded) {
+          if (e is! Map) return false;
+          final mac = e['mac'];
+          final customName = e['customName'];
+          final lastConnected = e['lastConnected'];
+          final pin1 = e['pin1'];
+          final pin2 = e['pin2'];
+          if (mac is! String || !macPattern.hasMatch(mac)) return false;
+          if (customName is! String || customName.isEmpty) return false;
+          if (lastConnected != null &&
+              (lastConnected is! String ||
+                  DateTime.tryParse(lastConnected) == null)) {
+            return false;
+          }
+          bool validPin(Object? pin) =>
+              pin == null || (pin is num && pin >= 0 && pin <= 255);
+          if (!validPin(pin1) || !validPin(pin2)) return false;
+          entries.add({
+            'mac': mac,
+            'customName': customName,
+            'lastConnected': lastConnected ??
+                DateTime.fromMillisecondsSinceEpoch(0).toIso8601String(),
+            if (pin1 != null) 'pin1': (pin1 as num).toInt(),
+            if (pin2 != null) 'pin2': (pin2 as num).toInt(),
+          });
+        }
+        savedNormalized = jsonEncode(entries);
+      }
       final prefs = await SharedPreferences.getInstance();
       final accentName = data['accent'] as String?;
       for (final a in AppAccent.values) {
@@ -210,9 +249,8 @@ class AppSettings extends ChangeNotifier {
           ...defaultModeOrder.where((m) => !order.contains(m)),
         ];
       }
-      final saved = data['savedLightsticks'] as String?;
-      if (saved != null) {
-        await prefs.setString('saved_lightsticks_v1', saved);
+      if (savedNormalized != null) {
+        await prefs.setString('saved_lightsticks_v1', savedNormalized);
       }
       final battery = data['batteryUsage'] as Map<String, dynamic>?;
       if (battery != null) {

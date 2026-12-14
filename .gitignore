@@ -49,3 +49,12 @@ android/key.properties
 *.keystore
 android/*.jks
 android/*.keystore
+
+# Secrets and build artifacts: never commit credentials or binaries.
+*.p12
+*.pem
+.env*
+!.env.example
+google-services.json
+*.apk
+*.aab
