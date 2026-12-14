@@ -39,7 +39,6 @@ String lightModeName(LightMode mode) => switch (mode) {
       LightMode.fixed => 'Fijo',
       LightMode.custom => 'Personalizado',
       LightMode.music => 'Música',
-      _ => mode.name,
     };
 
 /// Motor de shows y efectos de luz: manda colores con un Timer de
@@ -70,19 +69,15 @@ class LightShowEngine extends ChangeNotifier {
   Color baseColor = Colors.red;
 
   Timer? _timer;
-  bool _writing = false;
 
   // Estado interno de los shows.
   double _phase = 0; // 0..1 (degradado) o radianes (respiración)
   int _customIndex = 0;
   int _dwellTick = 0;
   bool _strobeOn = false;
-  int _lastBrightness = -1;
   final math.Random _random = math.Random();
-  int _effectPreset = 1; // preset actual del efecto en curso
   int _effectStep = 0; // paso/dirección del efecto en curso
   int _effectWait = 0; // ticks a esperar (Candle irregular)
-  int _effectDir = 1; // dirección del vaivén (Therapy)
 
   static const _tick = Duration(milliseconds: 100);
 
@@ -95,18 +90,14 @@ class LightShowEngine extends ChangeNotifier {
     _customIndex = 0;
     _dwellTick = 0;
     _strobeOn = false;
-    _lastBrightness = -1;
-    _effectPreset = NachimbongBle.nearestPreset(
-        baseColor.red, baseColor.green, baseColor.blue);
     _effectStep = 0;
     _effectWait = 0;
-    _effectDir = 1;
     _dwellTick = 0;
 
     switch (mode) {
       case LightMode.fixed:
         // Un solo color, sin timer.
-        await _sendRgb(baseColor);
+        _sendRgb(baseColor);
         notifyListeners();
         return;
       case LightMode.music:
@@ -400,16 +391,7 @@ class LightShowEngine extends ChangeNotifier {
     ble.showPreset(real.preset);
   }
 
-  Future<void> _sendBrightness(int level) async {
-    if (_writing) return;
-    _writing = true;
-    try {
-      await ble.setBrightness(level);
-    } catch (_) {
-    } finally {
-      _writing = false;
-    }
-  }
+
 
   void _sendOff() {
     // FF A2 00 FF vía showLedOff: la FF A2 FF de powerOff no
@@ -465,7 +447,6 @@ class MusicReactive extends ChangeNotifier {
       path: path,
     );
     _ema = -50;
-    _lastBrightness = -1;
     isListening = true;
     notifyListeners();
     _ampSub = _recorder
