@@ -324,7 +324,7 @@ class LightShowEngine extends ChangeNotifier {
   }
 
   /// Respiración (Dimming): el color base sube y baja de
-  /// intensidad escalando su RGB y mandándolo por A9. Antes solo
+  /// intensidad escalando su RGB (mapea a presets variante 02). Antes solo
   /// mandaba A3 de brillo, que el firmware ignora, y por eso
   /// nunca cambiaba ni a x3. Ciclo base ~4 s a 1x; la velocidad
   /// multiplica el avance de fase en cada tick.

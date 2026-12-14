@@ -523,11 +523,14 @@ class NachimbongBle extends ChangeNotifier {
       try {
         // Sin log por latido: solo se registra si falla, para no
         // llenar el registro (tope 200 líneas) de heartbeats.
-        // El latido reenvía el último RGB por A9: mantiene la
-        // actividad sin recolorear a preset % 4 como haría el 02.
-        final acked = await _write(_a9Frame(_lastRgb));
+        // El latido reaplica el preset con variante 02, la única
+        // vía que prende/cambia color en vivo. El A9 directo se
+        // probó el 14 dic 2026 y dejó el LED sin responder a
+        // colores posteriores: fuera del camino normal.
+        final acked = await _sendPresetFrame(_lastPreset,
+            variant: 0x02, quiet: true);
         if (!acked) {
-          _logLine('Heartbeat: A9 SIN ACK; '
+          _logLine('Heartbeat: preset SIN ACK; '
               'la conexión puede estar cayéndose.');
         }
       } catch (e) {
@@ -1110,9 +1113,9 @@ class NachimbongBle extends ChangeNotifier {
       final argb = presets[p].argb;
       _lastRgb = [(argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF];
     }
-    _logLine('→ Encender LED (preset $p: A5 variante 02 + A9 RGB)');
-    await _sendColorRgb(_lastRgb[0], _lastRgb[1], _lastRgb[2],
-        presetForWake: p);
+    _ledLit = true;
+    _logLine('→ Encender LED (preset $p: A5 variante 02)');
+    await _sendPresetFrame(p, variant: 0x02);
   }
 
   /// Apaga el LED.
@@ -1190,15 +1193,13 @@ class NachimbongBle extends ChangeNotifier {
       _lastColorSentAt = DateTime.now();
       _currentPresetSent = pending.preset;
       _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
-          'vía A9 directo'
-          '${_ledLit ? '' : ' (tras A5 variante 02 para prender)'}');
+          '→ preset ${pending.preset} vía A5 variante 02');
       // No esperar a que la escritura termine para liberar a la
       // rueda/el show: en vivo una escritura sin ack de GATT
       // atoraba la cola segundos y los TX salían tarde en ráfaga.
       // La trama queda encolada en serie y el completer se libera
       // ya; un fallo de escritura solo se registra.
-      _sendColorRgb(pending.r, pending.g, pending.b,
-              presetForWake: pending.preset)
+      _sendPresetFrame(pending.preset, variant: 0x02, quiet: true)
           .catchError((Object e) {
         _logLine('Escritura de color falló: $e');
         return false;
@@ -1235,56 +1236,22 @@ class NachimbongBle extends ChangeNotifier {
       final argb = presets[index].argb;
       _lastRgb = [(argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF];
     }
-    _logLine('→ Color preset $index (${presets[index].name}) vía A9 '
-        'RGB ${_lastRgb}');
-    await _sendColorRgb(_lastRgb[0], _lastRgb[1], _lastRgb[2],
-        presetForWake: index);
+    _ledLit = true;
+    _logLine('→ Color preset $index (${presets[index].name}) vía A5 '
+        'variante 02');
+    await _sendPresetFrame(index, variant: 0x02);
   }
 
-  /// Brillo 0-10. Se manda el A3 oficial (doBrightness:
-  /// FF A3 01 nivel FF, igual que el descompilado), pero en vivo
-  /// el firmware lo ignora: el slider no cambiaba nada. Por eso
-  /// el brillo real va por software, reenviando el color actual
-  /// por A9 escalado a nivel/10. Nivel 0 = negro (apagado visual
-  /// sin perder el color guardado).
+  /// Brillo 0-10, experimental: manda solo el A3 oficial
+  /// (FF A3 01 nivel FF). En vivo el firmware parece ignorarlo
+  /// y el brillo por software vía A9 se quitó el 14 dic 2026
+  /// porque el A9 dejó el LED sin responder a colores.
   Future<void> setBrightness(int level) async {
     _lastBrightness = level.clamp(0, 10);
-    _logLine('→ Brillo $_lastBrightness (A3 + A9 escalado '
-        '${(_lastBrightness * 10)}%)');
+    _logLine('→ Brillo $_lastBrightness (A3, experimental)');
     await _write([0xFF, 0xA3, 0x01, _lastBrightness, 0xFF]);
-    if (_ledOn) {
-      await _sendColorRgb(_lastRgb[0], _lastRgb[1], _lastRgb[2],
-          presetForWake: _lastPreset);
-    }
   }
 
-  /// Trama A9 RGB directo con el brillo por software aplicado.
-  List<int> _a9Frame(List<int> rgb) {
-    final scale = _lastBrightness / 10.0;
-    return [
-      0xFF,
-      0xA9,
-      0x03,
-      (rgb[0] * scale).round().clamp(0, 255),
-      (rgb[1] * scale).round().clamp(0, 255),
-      (rgb[2] * scale).round().clamp(0, 255),
-      0xFF,
-    ];
-  }
-
-  /// Manda un color exacto: si el LED aún no prendió en esta
-  /// conexión, primero A5 variante 02 (la única que enciende) y
-  /// enseguida el A9 con el RGB exacto. Ya prendido, solo A9.
-  Future<bool> _sendColorRgb(int r, int g, int b,
-      {required int presetForWake}) async {
-    if (!_ledLit) {
-      _logLine('→ A5 preset $presetForWake variante 02 (prender) '
-          '+ A9 RGB ($r, $g, $b)');
-      await _write([0xFF, 0xA5, 0x02, presetForWake & 0xFF, 0x02, 0xFF]);
-      _ledLit = true;
-    }
-    return _write(_a9Frame([r & 0xFF, g & 0xFF, b & 0xFF]));
-  }
 
   /// Reinicia el lightstick.
   Future<void> reset() async {
