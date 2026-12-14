@@ -36,7 +36,7 @@ String lightModeName(LightMode mode) => switch (mode) {
 
 /// Motor de shows y efectos de luz: manda colores con un Timer de
 /// 100 ms; cada color pasa por setRgb, que lo mapea al preset A5
-/// más cercano (variante 02, la única probada en vivo). Para el
+/// más cercano (variante 01 de color fijo). Para el
 /// timer si cambia el modo, se apaga la luz o se desconecta.
 class LightShowEngine extends ChangeNotifier {
   LightShowEngine(this.ble) : music = MusicReactive(ble);

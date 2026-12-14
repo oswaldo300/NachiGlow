@@ -73,7 +73,7 @@ class NachimbongBle extends ChangeNotifier {
   // Modos nativos A4: en vivo envenenaron la sesión (las
   // escrituras A5 siguientes quedaron SIN ACK), así que los
   // efectos conectados los corre el motor de shows con presets
-  // A5 variante 02. Las A4 solo se usan en modo autónomo
+  // A5 variante 01. Las A4 solo se usan en modo autónomo
   // (startAutonomousMode): mandar el efecto y desconectar.
 
   /// Tabla real de presets 0-27 del comando A5.
@@ -212,10 +212,6 @@ class NachimbongBle extends ChangeNotifier {
   /// bien. Conteo ACK/SIN ACK por preset en esta sesión de la app.
   final Map<int, ({int ack, int sinAck})> _presetAckCounts = {};
 
-  /// Preset que quedó SIN ACK con variante 02: en la siguiente
-  /// conexión exitosa se reintenta UNA vez con variante 01
-  /// (experimento, sin bucle) y se registra el resultado.
-  int? _pendingVariantExperiment;
   void setShowActive(bool active) => _showActive = active;
 
   /// Registro visible desde el motor de efectos.
@@ -472,7 +468,6 @@ class NachimbongBle extends ChangeNotifier {
     // Batería por el servicio estándar 180f/2a19 (lectura +
     // notificaciones). Sin tramas B2: nunca respondieron en vivo.
     await _initBattery();
-    await _runVariantExperiment();
 
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
@@ -511,7 +506,7 @@ class NachimbongBle extends ChangeNotifier {
   /// caídas.) En vivo el stick se desconecta solo ~11-12 s tras
   /// entrar a controles; reaplicar el preset cada 4 s mantiene
   /// actividad de control muy por debajo de ese plazo. Aplica con
-  /// LED encendido en preset/rueda/show (todo pasa por A5 02);
+  /// LED encendido en preset/rueda/show (todo pasa por A5 variante 01);
   /// apagado no se toca nada y con el motor de efectos activo
   /// tampoco (él ya manda la actividad que lo mantiene vivo).
   void _startKeepAlive() {
@@ -796,7 +791,8 @@ class NachimbongBle extends ChangeNotifier {
     _setState(NachimbongState.verifyingColor);
     _logLine('Verificación de color: el lightstick va a prender de un '
         'color, toca ese color en pantalla.');
-    await _sendPresetFrame(target.preset, queueExperiment: false);
+    // Preview de verificación: variante 02, como la oficial.
+    await _sendPresetFrame(target.preset, variant: 0x02);
 
     final chosen = await _colorCompleter!.future.timeout(
       const Duration(seconds: 120),
@@ -1089,16 +1085,16 @@ class NachimbongBle extends ChangeNotifier {
     final p = preset ?? _lastPreset;
     _lastPreset = p;
     _cancelPendingRgb();
-    // Solo A5, sin A3 ni A9 después. OJO con el último byte del
-    // A5: la app oficial usa 01 en doLedOn/doColor y 02 solo en el
-    // preview de verificación, pero en vivo la variante 01 NUNCA
-    // prendió un color y la 02 sí (azul de verificación, con RX
-    // FF A5 03 01 02 ...). Este firmware responde a la 02: se usa
-    // esa para preset y encendido.
+    // Solo A5, sin A3 ni A9 después. Último byte del A5: la app
+    // oficial usa 01 en doLedOn/doColor (color fijo) y 02 solo en
+    // el preview de verificación. Probado en vivo el 14 dic 2026:
+    // con variante 02 el color real depende solo de preset % 4
+    // (0 azul, 1 rojo, 2 verde, 3 naranja), por eso la rueda y
+    // los presets salían opuestos. Color fijo va con variante 01.
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = p;
-    _logLine('→ Encender LED (preset $p, variante 02)');
+    _logLine('→ Encender LED (preset $p, variante 01)');
     await _sendPresetFrame(p);
   }
 
@@ -1117,7 +1113,8 @@ class NachimbongBle extends ChangeNotifier {
   /// El RGB directo A9 nunca tuvo efecto en este firmware (ni RX ni
   /// cambio de color, con o sin A3 después), así que el color se
   /// mapea al preset A5 más cercano de la tabla real y se manda la
-  /// variante 02, la única probada en vivo. Solo sale trama cuando
+  /// variante 01 de color fijo (la 02 colapsa a 4 colores:
+  /// preset % 4). Solo sale trama cuando
   /// el preset más cercano cambia, máximo 4 por segundo con
   /// coalescencia: arrastrar la rueda o correr un show ya no
   /// inunda el enlace.
@@ -1174,7 +1171,7 @@ class NachimbongBle extends ChangeNotifier {
       _currentPresetSent = pending.preset;
       _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
           '→ preset ${pending.preset} '
-          '(${presets[pending.preset].name}, variante 02)');
+          '(${presets[pending.preset].name}, variante 01)');
       // No esperar a que la escritura termine para liberar a la
       // rueda/el show: en vivo una escritura sin ack de GATT
       // atoraba la cola segundos y los TX salían tarde en ráfaga.
@@ -1212,20 +1209,20 @@ class NachimbongBle extends ChangeNotifier {
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = index;
-    // Variante 02: la única que ha prendido color en vivo (ver
-    // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
-    _logLine('→ Color preset $index (variante 02)');
+    // Variante 01 de color fijo, como doColor de la oficial.
+    // La 02 es solo preview de verificación (ver powerOn).
+    _logLine('→ Color preset $index (variante 01)');
     await _sendPresetFrame(index);
   }
 
-  /// Brillo 0-10 elegido en la UI. NO manda trama: el A3 nunca
-  /// tuvo RX ni efecto visible en este lightstick y es sospechoso
-  /// de las caídas tras entrar a controles. Solo se recuerda el
-  /// nivel por si aparece un comando de brillo confirmado.
+  /// Brillo 0-10: comando A3 de la app oficial (doBrightness).
+  /// Estuvo deshabilitado por sospecha de caídas; con el
+  /// heartbeat y la reconexión ya estables se habilita y se
+  /// registra en el log para verificar su efecto en vivo.
   Future<void> setBrightness(int level) async {
     _lastBrightness = level.clamp(0, 10);
-    _logLine('Brillo $_lastBrightness: no confirmado en este '
-        'lightstick, no se manda A3.');
+    _logLine('→ Brillo $_lastBrightness (A3)');
+    await _write([0xFF, 0xA3, 0x01, _lastBrightness, 0xFF]);
   }
 
   /// Reinicia el lightstick.
@@ -1291,13 +1288,11 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   /// Manda un preset A5 y registra el conteo ACK/SIN ACK de ese
-  /// preset en la sesión. Si queda SIN ACK con variante 02, lo
-  /// recuerda para el experimento de variante 01 en la siguiente
-  /// conexión (una sola vez, sin bucle).
+  /// preset en la sesión. Variante 01 = color fijo (oficial);
+  /// variante 02 = solo preview de verificación, colapsa el
+  /// color a preset % 4 (probado en vivo el 14 dic 2026).
   Future<bool> _sendPresetFrame(int preset,
-      {int variant = 0x02,
-      bool queueExperiment = true,
-      bool quiet = false}) async {
+      {int variant = 0x01, bool quiet = false}) async {
     final acked =
         await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
@@ -1310,32 +1305,9 @@ class NachimbongBle extends ChangeNotifier {
           '${acked ? 'ACK' : 'SIN ACK'} · sesión ACK ${updated.ack}, '
           'SIN ACK ${updated.sinAck}');
     }
-    if (!acked && variant == 0x02 && queueExperiment) {
-      _pendingVariantExperiment = preset;
-      _logLine('Preset $preset SIN ACK: en la siguiente conexión '
-          'se probará una vez con variante 01.');
-    }
     return acked;
   }
 
-  /// Experimento de un solo intento: tras una conexión exitosa,
-  /// si un preset quedó SIN ACK con variante 02, reintentarlo con
-  /// variante 01 y registrar si responde. No se repite.
-  Future<void> _runVariantExperiment() async {
-    final preset = _pendingVariantExperiment;
-    if (preset == null) return;
-    _pendingVariantExperiment = null;
-    _logLine('Experimento variante 01 preset $preset '
-        '(${presets[preset].name}): reintentando una vez...');
-    try {
-      final acked =
-          await _sendPresetFrame(preset, variant: 0x01, queueExperiment: false);
-      _logLine('Experimento variante 01 preset $preset: '
-          '${acked ? 'ACK (respondió)' : 'SIN ACK (tampoco respondió)'}');
-    } catch (e) {
-      _logLine('Experimento variante 01 preset $preset: falló ($e)');
-    }
-  }
 
   /// UUID corto para el registro: 000092a4-... -> 92a4.
   String _shortUuid(Guid uuid) {
