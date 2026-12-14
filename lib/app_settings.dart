@@ -16,7 +16,6 @@ Color kCrimsonLight = const Color(0xFFFF5C73);
 /// Acentos elegibles en Configuraciones.
 enum AppAccent {
   crimson('Carmesí Nachimbong', Color(0xFFDC143C)),
-  red('Rojo', Color(0xFFFF1E00)),
   orange('Naranja', Color(0xFFFF6D00)),
   green('Verde', Color(0xFF00C853)),
   blue('Azul', Color(0xFF2962FF)),
