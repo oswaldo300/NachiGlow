@@ -65,8 +65,8 @@ class _ControlScreenState extends State<ControlScreen> {
 
   /// Exactamente 2 colores para Two Color.
   final List<Color> _twoColors = [
-    Color(NachimbongBle.realColors[0].argb), // rojo
-    Color(NachimbongBle.realColors[3].argb), // azul
+    Color(NachimbongBle.stableShowColors[0].argb), // verde
+    Color(NachimbongBle.stableShowColors[3].argb), // azul
   ];
 
   /// Mientras el dedo arrastra la rueda, la página no
@@ -75,6 +75,69 @@ class _ControlScreenState extends State<ControlScreen> {
   bool _celebrating = true;
 
   NachimbongBle get ble => widget.ble;
+
+  /// Prueba de colores de concierto desde la pantalla de
+  /// control (conectado): progreso + resultado por comando.
+  Future<void> _runConcertTest(BuildContext context) async {
+    if (ble.state != NachimbongState.connected) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('seatDiagConnectFirst'))),
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        content: Row(
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(width: 16),
+            Expanded(child: Text(tr('seatDiagRunning'))),
+          ],
+        ),
+      ),
+    );
+    List<({String code, bool responded, String detail})> results;
+    try {
+      results = await ble.runSeatDiagnostic();
+    } catch (_) {
+      results = const [];
+    }
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
+    final anyAnswered = results.any((r) => r.responded);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr('seatDiag')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final r in results)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '${r.code}: '
+                  '${r.responded ? tr('seatDiagResponded') : tr('seatDiagNoResponse')}',
+                ),
+              ),
+            if (!anyAnswered) ...[
+              const SizedBox(height: 8),
+              Text(tr('seatDiagNone')),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr('close')),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busyAction != null) return;
@@ -465,7 +528,7 @@ class _ControlScreenState extends State<ControlScreen> {
                                         });
                                         final c = _sequenceColors[i];
                                         ble.logEffect('Secuencia ${i + 1}: '
-                                            '${c == null ? 'apagada' : NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name}');
+                                            '${c == null ? 'apagada' : NachimbongBle.nearestStableShowColor(c.red, c.green, c.blue).name}');
                                       },
                                     ),
                                   ),
@@ -490,17 +553,20 @@ class _ControlScreenState extends State<ControlScreen> {
                                       size: 46,
                                       selected: true,
                                       onTap: () {
-                                        final current =
-                                            NachimbongBle.nearestRealColor(
+                                        final current = NachimbongBle
+                                            .nearestStableShowColor(
                                                 _twoColors[i].red,
                                                 _twoColors[i].green,
                                                 _twoColors[i].blue);
-                                        final idx = NachimbongBle.realColors
+                                        final idx = NachimbongBle
+                                            .stableShowColors
                                             .indexOf(current);
-                                        final next = NachimbongBle.realColors[
-                                            (idx + 1) %
-                                                NachimbongBle
-                                                    .realColors.length];
+                                        final next =
+                                            NachimbongBle.stableShowColors[
+                                                (idx + 1) %
+                                                    NachimbongBle
+                                                        .stableShowColors
+                                                        .length];
                                         setState(() {
                                           _twoColors[i] = Color(next.argb);
                                           _engine.twoColors =
@@ -705,6 +771,23 @@ class _ControlScreenState extends State<ControlScreen> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    // Prueba de colores de concierto también aquí:
+                    // en Ajustes no se puede abrir ya conectado.
+                    _GlassCard(
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: const Icon(Icons.fact_check_outlined,
+                            color: Colors.white70),
+                        title: Text(tr('seatDiag')),
+                        subtitle: Text(tr('seatDiagHint')),
+                        trailing: const Icon(Icons.chevron_right,
+                            color: Colors.white38),
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _runConcertTest(context),
                       ),
                     ),
                   ],
@@ -1153,15 +1236,18 @@ class _RedSlider extends StatelessWidget {
   }
 }
 
-/// Siguiente estado de una posición de secuencia: cicla los
-/// 4 colores reales y luego apagado (null).
+/// Siguiente estado de una posición de secuencia: cicla la
+/// paleta estable de shows (azul/verde) y luego apagado.
+/// Los cálidos en show bloquean el stick en vivo.
 Color? _nextSequenceColor(Color? current) {
-  if (current == null) return Color(NachimbongBle.realColors[0].argb);
-  final real =
-      NachimbongBle.nearestRealColor(current.red, current.green, current.blue);
-  final idx = NachimbongBle.realColors.indexOf(real);
-  if (idx >= NachimbongBle.realColors.length - 1) return null;
-  return Color(NachimbongBle.realColors[idx + 1].argb);
+  if (current == null) {
+    return Color(NachimbongBle.stableShowColors[0].argb);
+  }
+  final stable = NachimbongBle.nearestStableShowColor(
+      current.red, current.green, current.blue);
+  final idx = NachimbongBle.stableShowColors.indexOf(stable);
+  if (idx >= NachimbongBle.stableShowColors.length - 1) return null;
+  return Color(NachimbongBle.stableShowColors[idx + 1].argb);
 }
 
 class _SequenceDot extends StatelessWidget {
