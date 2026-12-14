@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/images/app_logo.png" alt="NachiGlow logo" width="180" />
+<img src="assets/images/app_logo.png" alt="NachiGlow logo" width="220" />
 
 # NachiGlow
 
@@ -75,30 +75,12 @@ directly, so a V1 that was left as a shelf decoration can glow again.
 NachiGlow connects directly over BLE, so the lightstick will not show
 as "connected" in system settings. That is normal.
 
-## Build and run
+## Releases
 
-Requirements: Flutter 3.22 or newer and an Android phone with
-Bluetooth LE.
-
-```bash
-git clone https://github.com/oswaldo300/NachiGlow.git
-cd NachiGlow
-flutter pub get
-flutter run
-```
-
-To regenerate the launcher icon after replacing
-`assets/images/app_logo.png` with the logo:
-
-```bash
-dart run flutter_launcher_icons
-flutter run
-```
-
-The adaptive icon keeps the logo inside the safe zone (12% inset)
-so round and squircle masks do not crop it, and both the icon
-background and the splash/start screen use the logo's crimson
-(`#5C0108`), so there is no black frame or black bands.
+Download the latest APK from the
+[GitHub Releases page](https://github.com/oswaldo300/NachiGlow/releases)
+and install it on your Android phone. You may need to allow installing
+apps from your browser or file manager the first time.
 
 ## Troubleshooting
 
