@@ -164,6 +164,27 @@ const Map<String, List<String>> _strings = {
     '연결 중...',
     '接続中...'
   ],
+  'reconnecting': [
+    'Reconnecting...',
+    'Reconectando...',
+    'Reconectando...',
+    '재연결 중...',
+    '再接続中...'
+  ],
+  'stuckRedHint': [
+    'If the lightstick is stuck on solid red and does not change when you press its button, remove the batteries and put them back in to reset it.',
+    'Si el lightstick está en rojo fijo y no cambia al presionar el botón, quita las baterías y vuélvelas a poner para reiniciarlo.',
+    'Se o lightstick estiver em vermelho fixo e não mudar ao apertar o botão, tire as baterias e coloque de volta para reiniciá-lo.',
+    '라이트스틱이 빨간색으로 고정되어 버튼을 눌러도 바뀌지 않으면, 배터리를 뺐다가 다시 넣어 재설정하세요.',
+    'ライトスティックが赤く固定されてボタンを押しても変わらない場合は、電池を外して入れ直してリセットしてください。'
+  ],
+  'retryConnection': [
+    'Try again',
+    'Reintentar',
+    'Tentar de novo',
+    '다시 시도',
+    '再試行'
+  ],
   'pairing': [
     'Pairing with your Nachimbong...',
     'Emparejando con tu Nachimbong...',

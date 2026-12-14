@@ -1281,9 +1281,7 @@ class _ColorRingState extends State<_ColorRing> {
     final duo = widget.duo;
     final label = duo != null
         ? '${duo.$1.name} + ${duo.$2.name}'
-        : (widget.selected == 0
-            ? tr('white')
-            : (current?.name ?? tr('swipeTap')));
+        : (current?.name ?? tr('swipeTap'));
     // Listener (no GestureDetector): el arrastre continuo no
     // compite en la arena de gestos con el scroll de la
     // pantalla, así el indicador sigue el dedo en tiempo
@@ -1293,8 +1291,8 @@ class _ColorRingState extends State<_ColorRing> {
       onPointerDown: (d) {
         final center = const Offset(_size / 2, _size / 2);
         if ((d.localPosition - center).distance < _size * 0.20) {
-          // Centro = blanco (preset 0, variante 02).
-          widget.onPick(NachimbongBle.presets[0]);
+          // Centro sin acción: el blanco (preset 0) en vivo
+          // mezcla/bloquea el stick (14 dic 2026), se quitó.
           return;
         }
         widget.onDragChanged(true);
@@ -1329,25 +1327,6 @@ class _ColorRingState extends State<_ColorRing> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: widget.selected == 0 ? _redLight : Colors.white38,
-                      width: widget.selected == 0 ? 3 : 1.5,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.white.withOpacity(0.45),
-                        blurRadius: 12,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 6),
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 300),
                   child: Icon(

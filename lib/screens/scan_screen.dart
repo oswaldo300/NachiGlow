@@ -238,6 +238,7 @@ class _ScanScreenState extends State<ScanScreen> {
                 children: [
                   _Banner(
                     state: ble.state,
+                    reconnecting: ble.isReconnecting,
                     onMenu: () => Navigator.of(context).push(
                       PageRouteBuilder(
                         transitionDuration: const Duration(milliseconds: 300),
@@ -454,7 +455,8 @@ class _ScanScreenState extends State<ScanScreen> {
               ),
             ),
           ),
-          if (isBusy && _page == 0) _ConnectingOverlay(ble: ble),
+          if ((isBusy || ble.reconnectExhausted) && _page == 0)
+            _ConnectingOverlay(ble: ble),
         ],
       ),
     );
@@ -474,6 +476,8 @@ class _ConnectingOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final verifying = ble.state == NachimbongState.verifyingColor;
+    final reconnecting = ble.isReconnecting;
+    final exhausted = ble.reconnectExhausted;
     return Positioned.fill(
       child: ColoredBox(
         color: Colors.black.withOpacity(0.82),
@@ -489,12 +493,17 @@ class _ConnectingOverlay extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  switch (ble.state) {
-                    NachimbongState.connecting => tr('connecting'),
-                    NachimbongState.handshaking => tr('pairing'),
-                    NachimbongState.verifyingColor => tr('verifyQ'),
-                    _ => '',
-                  },
+                  exhausted
+                      ? tr('reconnecting')
+                      : reconnecting &&
+                              ble.state != NachimbongState.verifyingColor
+                          ? tr('reconnecting')
+                          : switch (ble.state) {
+                              NachimbongState.connecting => tr('connecting'),
+                              NachimbongState.handshaking => tr('pairing'),
+                              NachimbongState.verifyingColor => tr('verifyQ'),
+                              _ => '',
+                            },
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 17,
@@ -502,6 +511,36 @@ class _ConnectingOverlay extends StatelessWidget {
                     color: Colors.white,
                   ),
                 ),
+                if (reconnecting || exhausted) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    tr('stuckRedHint'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: exhausted ? 15.5 : 13.5,
+                      height: 1.45,
+                      fontWeight:
+                          exhausted ? FontWeight.w600 : FontWeight.normal,
+                      color: Colors.white70,
+                    ),
+                  ),
+                  if (reconnecting && ble.reconnectAttempt > 0) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '${ble.reconnectAttempt} / '
+                      '${NachimbongBle.reconnectMaxAttempts}',
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.white38),
+                    ),
+                  ],
+                  if (exhausted) ...[
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: () => ble.retryReconnect(),
+                      child: Text(tr('retryConnection')),
+                    ),
+                  ],
+                ],
                 if (verifying) ...[
                   const SizedBox(height: 20),
                   Row(
@@ -551,9 +590,11 @@ class _ConnectingOverlay extends StatelessWidget {
 /// Encabezado héroe: logo de letras sobre degradado carmesí
 /// profundo y negro, nombre de la app y píldora de estado.
 class _Banner extends StatefulWidget {
-  const _Banner({required this.state, required this.onMenu});
+  const _Banner(
+      {required this.state, required this.onMenu, this.reconnecting = false});
 
   final NachimbongState state;
+  final bool reconnecting;
   final Future<void> Function() onMenu;
 
   @override
@@ -565,15 +606,17 @@ class _BannerState extends State<_Banner> {
 
   NachimbongState get state => widget.state;
 
-  String get _statusText => switch (state) {
-        NachimbongState.scanning => tr('statusSearching'),
-        NachimbongState.connecting => tr('statusConnecting'),
-        NachimbongState.handshaking => tr('statusPairing'),
-        NachimbongState.verifyingColor => tr('statusVerifying'),
-        NachimbongState.connected => tr('statusConnected'),
-        NachimbongState.error => tr('statusError'),
-        NachimbongState.disconnected => tr('statusReady'),
-      };
+  String get _statusText => widget.reconnecting
+      ? tr('reconnecting')
+      : switch (state) {
+          NachimbongState.scanning => tr('statusSearching'),
+          NachimbongState.connecting => tr('statusConnecting'),
+          NachimbongState.handshaking => tr('statusPairing'),
+          NachimbongState.verifyingColor => tr('statusVerifying'),
+          NachimbongState.connected => tr('statusConnected'),
+          NachimbongState.error => tr('statusError'),
+          NachimbongState.disconnected => tr('statusReady'),
+        };
 
   bool get _busy =>
       state == NachimbongState.scanning ||
