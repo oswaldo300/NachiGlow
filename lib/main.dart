@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'app_settings.dart';
 import 'ble/nachimbong_ble.dart';
 import 'ble/saved_devices.dart';
 import 'screens/control_screen.dart';
@@ -12,52 +13,38 @@ void main() {
   runApp(const NachimbongApp());
 }
 
-class NachimbongApp extends StatelessWidget {
+class NachimbongApp extends StatefulWidget {
   const NachimbongApp({super.key});
 
   @override
+  State<NachimbongApp> createState() => _NachimbongAppState();
+}
+
+class _NachimbongAppState extends State<NachimbongApp> {
+  final AppSettings _settings = AppSettings();
+
+  @override
+  void initState() {
+    super.initState();
+    _settings.load();
+  }
+
+  @override
+  void dispose() {
+    _settings.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'NachiGlow',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: Colors.black,
-        // Toda la interfaz en la familia del rojo del Nachimbong,
-        // sin tonos naranjas derivados del esquema automático.
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFE0113A),
-          onPrimary: Colors.white,
-          secondary: Color(0xFF9E0B25),
-          onSecondary: Colors.white,
-          tertiary: Color(0xFFFF4D6D),
-          onTertiary: Colors.black,
-          surface: Color(0xFF121212),
-          onSurface: Colors.white,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.black,
-          centerTitle: true,
-        ),
-        cardTheme: CardThemeData(
-          color: const Color(0xFF1A1A1A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFE0113A),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
-        ),
-        useMaterial3: true,
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) => MaterialApp(
+        title: 'NachiGlow',
+        debugShowCheckedModeBanner: false,
+        theme: _settings.theme(),
+        home: SplashScreen(settings: _settings),
       ),
-      home: const SplashScreen(),
     );
   }
 }
@@ -65,7 +52,9 @@ class NachimbongApp extends StatelessWidget {
 /// Pantalla de carga: el sticker del Nachimbong meciéndose en
 /// diagonal sobre negro, como cuando lo mueves en un concierto.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({super.key, required this.settings});
+
+  final AppSettings settings;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -88,7 +77,8 @@ class _SplashScreenState extends State<SplashScreen>
     Future.delayed(const Duration(milliseconds: 2200), () {
       if (mounted) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomePage()),
+          MaterialPageRoute(
+            builder: (_) => HomePage(settings: widget.settings)),
         );
       }
     });
@@ -166,7 +156,7 @@ class _SplashScreenState extends State<SplashScreen>
             const SizedBox(
               width: 120,
               child: LinearProgressIndicator(
-                color: Color(0xFFE0113A),
+                color: kCrimson,
                 backgroundColor: Colors.white12,
               ),
             ),
@@ -178,7 +168,9 @@ class _SplashScreenState extends State<SplashScreen>
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, required this.settings});
+
+  final AppSettings settings;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -308,6 +300,7 @@ class _HomePageState extends State<HomePage> {
       return ControlScreen(ble: _ble);
     }
     return ScanScreen(
+      settings: widget.settings,
       ble: _ble,
       savedDevices: _savedDevices,
       permissionsOk: _permissionsOk,

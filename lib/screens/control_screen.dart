@@ -9,9 +9,9 @@ import '../ble/light_modes.dart';
 import '../ble/nachimbong_ble.dart';
 
 /// Carmesí del logo de NachiGlow, el acento de toda la app.
-const Color _red = Color(0xFFE0113A);
-const Color _redDeep = Color(0xFF9E0B25);
-const Color _redLight = Color(0xFFFF4D6D);
+const Color _red = Color(0xFFDC143C);
+const Color _redDeep = Color(0xFF8B0A24);
+const Color _redLight = Color(0xFFFF5C73);
 
 /// Pantalla de control del Nachimbong V1 ya conectado.
 ///
@@ -38,6 +38,9 @@ class _ControlScreenState extends State<ControlScreen> {
   bool _showLog = false;
   String? _busyAction;
   int? _selectedPreset;
+
+  /// Dúo activo del aro (dos colores vecinos en el borde).
+  (ColorChoice, ColorChoice)? _duo;
 
   late final LightShowEngine _engine;
   double _speed = 1.0;
@@ -220,6 +223,7 @@ class _ControlScreenState extends State<ControlScreen> {
                   children: [
                     _ColorRing(
                       selected: _selectedPreset,
+                      duo: _duo,
                       onPick: (choice) {
                         if (_busyAction != null) return;
                         _run('color', () async {
@@ -231,7 +235,25 @@ class _ControlScreenState extends State<ControlScreen> {
                             _color = c;
                             _isOn = true;
                             _selectedPreset = choice.preset;
+                            _duo = null;
                           });
+                        });
+                      },
+                      onDuo: (a, b) {
+                        if (_busyAction != null) return;
+                        _run('duo', () async {
+                          _engine.sequenceColors = [
+                            Color(a.argb),
+                            Color(b.argb),
+                            null,
+                            null,
+                          ];
+                          setState(() {
+                            _duo = (a, b);
+                            _selectedPreset = null;
+                            _isOn = true;
+                          });
+                          await _engine.start(LightMode.gradient);
                         });
                       },
                     ),
@@ -257,6 +279,7 @@ class _ControlScreenState extends State<ControlScreen> {
                                             _color = c;
                                             _isOn = true;
                                             _selectedPreset = choice.preset;
+                                            _duo = null;
                                           });
                                         }),
                               ),
@@ -1251,66 +1274,137 @@ class _SequenceDot extends StatelessWidget {
 }
 
 /// Aro de colores con SOLO los 4 colores reales alcanzables
-/// (rojo, naranja, verde, azul). Sustituye a la rueda cromática,
-/// que prometía tonos que este firmware no puede prender.
-/// Tocar un segmento manda ese color; el centro muestra el
-/// nombre del color elegido.
-class _ColorRing extends StatelessWidget {
-  const _ColorRing({required this.selected, required this.onPick});
+/// (rojo, naranja, verde, azul). Tocar un segmento manda ese
+/// color; arrastrar mueve el indicador como un deslizador
+/// circular y al soltar aplica: si queda justo en el borde
+/// entre dos colores, se activa el modo dúo alternando esos
+/// dos vecinos (4 dúos posibles).
+class _ColorRing extends StatefulWidget {
+  const _ColorRing({
+    required this.selected,
+    required this.duo,
+    required this.onPick,
+    required this.onDuo,
+  });
 
-  /// Preset seleccionado, o null si aún no se elige en el aro.
   final int? selected;
+  final (ColorChoice, ColorChoice)? duo;
   final void Function(ColorChoice choice) onPick;
+  final void Function(ColorChoice a, ColorChoice b) onDuo;
+
+  @override
+  State<_ColorRing> createState() => _ColorRingState();
+}
+
+class _ColorRingState extends State<_ColorRing> {
+  static const double _size = 230;
+
+  /// Ángulo del indicador (0 = arriba, horario). Null = sin
+  /// arrastre; se deriva de la selección/dúo.
+  double? _dragAngle;
+
+  double get _angle {
+    if (_dragAngle != null) return _dragAngle!;
+    final choices = NachimbongBle.realColors;
+    final duo = widget.duo;
+    if (duo != null) {
+      final i = choices.indexOf(duo.$1);
+      return (i + 1) * math.pi / 2;
+    }
+    for (var i = 0; i < choices.length; i++) {
+      if (choices[i].preset == widget.selected) {
+        return (i + 0.5) * math.pi / 2;
+      }
+    }
+    return math.pi / 4;
+  }
+
+  void _updateAngle(Offset local) {
+    final center = const Offset(_size / 2, _size / 2);
+    final v = local - center;
+    if (v.distance < _size * 0.20) return;
+    var angle = math.atan2(v.dx, -v.dy);
+    if (angle < 0) angle += 2 * math.pi;
+    setState(() => _dragAngle = angle);
+  }
+
+  void _commit() {
+    final angle = _angle;
+    final choices = NachimbongBle.realColors;
+    // Distancia al borde más cercano (múltiplos de 90°).
+    final quarter = math.pi / 2;
+    final nearestBorder = (angle / quarter).round() * quarter;
+    var diff = (angle - nearestBorder).abs();
+    if (diff > math.pi) diff = 2 * math.pi - diff;
+    const duoTolerance = 0.13; // ~7.5°
+    if (diff <= duoTolerance) {
+      final borderIndex = (angle / quarter).round() % 4;
+      final a = choices[(borderIndex + 3) % 4];
+      final b = choices[borderIndex % 4];
+      widget.onDuo(a, b);
+    } else {
+      final index = (angle / (2 * math.pi) * choices.length).floor() % 4;
+      widget.onPick(choices[index]);
+    }
+    setState(() => _dragAngle = null);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const size = 230.0;
     final choices = NachimbongBle.realColors;
     ColorChoice? current;
     for (final c in choices) {
-      if (c.preset == selected) current = c;
+      if (c.preset == widget.selected) current = c;
     }
+    final duo = widget.duo;
+    final label = duo != null
+        ? '${duo.$1.name} + ${duo.$2.name}'
+        : (current?.name ?? 'Desliza o toca');
     return GestureDetector(
-      onTapDown: (details) {
-        final center = const Offset(size / 2, size / 2);
-        final v = details.localPosition - center;
-        if (v.distance < size * 0.28) return; // centro: no es segmento
-        // Ángulo desde arriba, en sentido horario, como se pinta.
-        var angle = math.atan2(v.dx, -v.dy);
-        if (angle < 0) angle += 2 * math.pi;
-        final index =
-            (angle / (2 * math.pi) * choices.length).floor() %
-                choices.length;
-        onPick(choices[index]);
-      },
+      onTapDown: (d) => _updateAngle(d.localPosition),
+      onTapUp: (_) => _commit(),
+      onPanStart: (d) => _updateAngle(d.localPosition),
+      onPanUpdate: (d) => _updateAngle(d.localPosition),
+      onPanEnd: (_) => _commit(),
       child: SizedBox(
-        width: size,
-        height: size,
+        width: _size,
+        height: _size,
         child: Stack(
           alignment: Alignment.center,
           children: [
             CustomPaint(
-              size: const Size(size, size),
-              painter: _ColorRingPainter(selected: selected),
+              size: const Size(_size, _size),
+              painter: _ColorRingPainter(
+                selected: widget.selected,
+                angle: _angle,
+                duo: duo != null,
+              ),
             ),
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  Icons.lightbulb_outline,
+                  duo != null ? Icons.swap_horiz : Icons.lightbulb_outline,
                   size: 30,
-                  color: current == null
-                      ? Colors.white54
-                      : Color(current.argb),
+                  color: duo != null
+                      ? Colors.white
+                      : (current == null
+                          ? Colors.white54
+                          : Color(current.argb)),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  current?.name ?? 'Toca un color',
+                  label,
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (duo != null)
+                  const Text(
+                    'modo dúo',
+                    style: TextStyle(fontSize: 11, color: Colors.white54),
+                  ),
               ],
             ),
           ],
@@ -1321,9 +1415,15 @@ class _ColorRing extends StatelessWidget {
 }
 
 class _ColorRingPainter extends CustomPainter {
-  const _ColorRingPainter({required this.selected});
+  const _ColorRingPainter({
+    required this.selected,
+    required this.angle,
+    required this.duo,
+  });
 
   final int? selected;
+  final double angle;
+  final bool duo;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1409,6 +1509,32 @@ class _ColorRingPainter extends CustomPainter {
       );
     }
 
+    // Indicador deslizable sobre el aro.
+    final thumbCenter = Offset(
+      center.dx + radius * math.sin(angle),
+      center.dy - radius * math.cos(angle),
+    );
+    canvas.drawCircle(
+      thumbCenter,
+      stroke * 0.42,
+      Paint()
+        ..color = Colors.white
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+    );
+    canvas.drawCircle(
+      thumbCenter,
+      stroke * 0.30,
+      Paint()..color = duo ? _red : Colors.white,
+    );
+    canvas.drawCircle(
+      thumbCenter,
+      stroke * 0.42,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = Colors.white.withOpacity(0.9),
+    );
+
     // Centro oscuro limpio con borde sutil.
     final innerRadius = radius - stroke / 2 - 10;
     final centerPaint = Paint()
@@ -1424,5 +1550,7 @@ class _ColorRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ColorRingPainter oldDelegate) =>
-      oldDelegate.selected != selected;
+      oldDelegate.selected != selected ||
+      oldDelegate.angle != angle ||
+      oldDelegate.duo != duo;
 }

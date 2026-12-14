@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../app_settings.dart';
 import '../ble/nachimbong_ble.dart';
 import '../ble/saved_devices.dart';
+import '../widgets/connecting_lightstick.dart';
+import '../widgets/lightstick_render.dart';
+import 'settings_screen.dart';
 
 /// Pantalla principal: banner, pasarela V1/V2, escaneo y conexión.
 ///
@@ -12,12 +16,14 @@ import '../ble/saved_devices.dart';
 class ScanScreen extends StatefulWidget {
   const ScanScreen({
     super.key,
+    required this.settings,
     required this.ble,
     required this.savedDevices,
     required this.permissionsOk,
     required this.onRequestPermissions,
   });
 
+  final AppSettings settings;
   final NachimbongBle ble;
   final SavedDevicesStore savedDevices;
   final bool permissionsOk;
@@ -40,17 +46,30 @@ class _ScanScreenState extends State<ScanScreen> {
   void initState() {
     super.initState();
     widget.savedDevices.addListener(_onSavedChanged);
+    // En V1 la búsqueda arranca sola al entrar, sin tocar nada.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoScan());
+  }
+
+  @override
+  void didUpdateWidget(ScanScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.permissionsOk && !old.permissionsOk) _autoScan();
+  }
+
+  void _autoScan() {
+    if (!mounted || _page != 0 || !widget.permissionsOk) return;
+    final busy = ble.state == NachimbongState.scanning ||
+        ble.state == NachimbongState.connecting ||
+        ble.state == NachimbongState.handshaking ||
+        ble.state == NachimbongState.verifyingColor ||
+        ble.state == NachimbongState.connected;
+    if (!busy) ble.startScan();
   }
 
   void _onSavedChanged() {
     if (mounted) setState(() {});
   }
 
-  // Fotos reales de producto (CDN de tiendas, fondo blanco).
-  static const String _v1ImageUrl =
-      'https://shopidollookbook.com/cdn/shop/products/O1CN01xtTLlP1Bs2iakKs2E__0.jpg?v=1683308268';
-  static const String _v2ImageUrl =
-      'https://nolae.dk/cdn/shop/files/stray-kids-official-light-stick-ver2-nolae-221653.webp?v=1725295360&width=1200';
 
   @override
   void dispose() {
@@ -216,7 +235,7 @@ class _ScanScreenState extends State<ScanScreen> {
               decoration: BoxDecoration(
                 gradient: RadialGradient(
                   colors: [
-                    const Color(0xFFE0113A).withOpacity(0.20),
+                    const Color(0xFFDC143C).withOpacity(0.20),
                     const Color(0xFF2A050B).withOpacity(0.10),
                     Colors.transparent,
                   ],
@@ -232,23 +251,37 @@ class _ScanScreenState extends State<ScanScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _Banner(state: ble.state),
+                  _Banner(
+                    state: ble.state,
+                    onMenu: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SettingsScreen(
+                          settings: widget.settings,
+                          ble: ble,
+                        ),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   SizedBox(
                     height: carouselHeight,
                     child: PageView(
                       controller: _pageController,
                       physics: const BouncingScrollPhysics(),
-                      onPageChanged: (i) => setState(() => _page = i),
+                      onPageChanged: (i) {
+                        setState(() => _page = i);
+                        if (i == 0) _autoScan();
+                      },
                       children: [
                         _carouselCard(
                           0,
                           _LightstickCard(
                             versionLabel: 'V1',
-                            imageUrl: _v1ImageUrl,
+                            version: 1,
+                            state: ble.state,
                             footer: isScanning
-                                ? 'Buscando tu lightstick...'
-                                : 'Toca para buscar tu lightstick',
+                                ? 'Buscando...'
+                                : '',
                             footerIcon: Icons.bluetooth_searching,
                             highlighted: true,
                             onTap: _onTapV1,
@@ -258,7 +291,8 @@ class _ScanScreenState extends State<ScanScreen> {
                           1,
                           _LightstickCard(
                             versionLabel: 'V2',
-                            imageUrl: _v2ImageUrl,
+                            version: 2,
+                            state: NachimbongState.disconnected,
                             footer: 'Próximamente...',
                             footerIcon: Icons.hourglass_empty,
                             highlighted: false,
@@ -280,13 +314,17 @@ class _ScanScreenState extends State<ScanScreen> {
                           height: 8,
                           decoration: BoxDecoration(
                             color: _page == i
-                                ? const Color(0xFFE0113A)
+                                ? const Color(0xFFDC143C)
                                 : Colors.white24,
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
                     ],
                   ),
+                  // En V2 no se muestra nada de la V1: ni estado,
+                  // ni guardados, ni resultados, ni conexión en
+                  // proceso de ese lado.
+                  if (_page == 0) ...[
                   const SizedBox(height: 14),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -301,7 +339,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           ),
                         if (isScanning || isBusy) ...[
                           const LinearProgressIndicator(
-                            color: Color(0xFFE0113A),
+                            color: Color(0xFFDC143C),
                             backgroundColor: Colors.white12,
                           ),
                           const SizedBox(height: 8),
@@ -371,7 +409,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           const SizedBox(height: 12),
                           Text(
                             ble.error!,
-                            style: const TextStyle(color: Color(0xFFFF4D6D)),
+                            style: const TextStyle(color: Color(0xFFFF5C73)),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -450,7 +488,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           SizedBox(height: 10),
                           Text(
                             'Nada por aquí todavía. Prende tu lightstick '
-                            'y toca la tarjeta V1 para buscarlo.',
+                            'y acércalo: la búsqueda ya está corriendo.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Colors.white54),
                           ),
@@ -532,7 +570,7 @@ class _ScanScreenState extends State<ScanScreen> {
                         ),
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(
-                          color: const Color(0xFFE0113A).withOpacity(0.22),
+                          color: const Color(0xFFDC143C).withOpacity(0.22),
                         ),
                       ),
                       child: ble.log.isEmpty
@@ -553,6 +591,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     ),
                   ],
                   const SizedBox(height: 12),
+                  ],
                 ],
               ),
             ),
@@ -566,9 +605,10 @@ class _ScanScreenState extends State<ScanScreen> {
 /// Encabezado héroe: logo de letras sobre degradado carmesí
 /// profundo y negro, nombre de la app y píldora de estado.
 class _Banner extends StatelessWidget {
-  const _Banner({required this.state});
+  const _Banner({required this.state, required this.onMenu});
 
   final NachimbongState state;
+  final VoidCallback onMenu;
 
   String get _statusText => switch (state) {
         NachimbongState.scanning => 'Buscando tu lightstick',
@@ -588,22 +628,25 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Banner real de punta a punta: sin márgenes laterales,
+    // solo esquinas inferiores redondeadas.
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 10, 20, 20),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius:
+            const BorderRadius.vertical(bottom: Radius.circular(32)),
         gradient: const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [Color(0xFF2A050B), Color(0xFF1A0308), Colors.black],
         ),
         border: Border.all(
-          color: const Color(0xFFE0113A).withOpacity(0.35),
+          color: const Color(0xFFDC143C).withOpacity(0.35),
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFE0113A).withOpacity(0.28),
+            color: const Color(0xFFDC143C).withOpacity(0.28),
             blurRadius: 36,
             spreadRadius: 1,
             offset: const Offset(0, 8),
@@ -612,6 +655,15 @@ class _Banner extends StatelessWidget {
       ),
       child: Column(
         children: [
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.menu, color: Colors.white),
+                tooltip: 'Configuraciones',
+                onPressed: onMenu,
+              ),
+            ],
+          ),
           // Logo de letras en blanco sobre el fondo oscuro. Si el
           // archivo blanco aún no está en el proyecto, se muestra el
           // logo original dentro de una pastilla blanca.
@@ -638,7 +690,7 @@ class _Banner extends StatelessWidget {
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 3,
-                        color: Color(0xFF9E0B25),
+                        color: Color(0xFF8B0A24),
                       ),
                     );
                   },
@@ -743,11 +795,11 @@ class _PulsingDotState extends State<_PulsingDot>
           width: 9,
           height: 9,
           decoration: BoxDecoration(
-            color: const Color(0xFFE0113A).withOpacity(t),
+            color: const Color(0xFFDC143C).withOpacity(t),
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFE0113A).withOpacity(0.6 * t),
+                color: const Color(0xFFDC143C).withOpacity(0.6 * t),
                 blurRadius: 10,
                 spreadRadius: 1,
               ),
@@ -763,7 +815,8 @@ class _PulsingDotState extends State<_PulsingDot>
 class _LightstickCard extends StatelessWidget {
   const _LightstickCard({
     required this.versionLabel,
-    required this.imageUrl,
+    required this.version,
+    required this.state,
     required this.footer,
     required this.footerIcon,
     required this.highlighted,
@@ -771,7 +824,8 @@ class _LightstickCard extends StatelessWidget {
   });
 
   final String versionLabel;
-  final String imageUrl;
+  final int version;
+  final NachimbongState state;
   final String footer;
   final IconData footerIcon;
   final bool highlighted;
@@ -801,14 +855,14 @@ class _LightstickCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(28),
               border: Border.all(
                 color: highlighted
-                    ? const Color(0xFFE0113A).withOpacity(0.65)
+                    ? const Color(0xFFDC143C).withOpacity(0.65)
                     : Colors.white10,
                 width: highlighted ? 1.6 : 1,
               ),
               boxShadow: highlighted
                   ? [
                       BoxShadow(
-                        color: const Color(0xFFE0113A).withOpacity(0.18),
+                        color: const Color(0xFFDC143C).withOpacity(0.18),
                         blurRadius: 24,
                         spreadRadius: 1,
                       ),
@@ -821,33 +875,12 @@ class _LightstickCard extends StatelessWidget {
                 Expanded(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      color: Colors.white,
-                      child: Image.network(
-                        imageUrl,
-                        fit: BoxFit.contain,
-                        loadingBuilder: (context, child, progress) {
-                          if (progress == null) return child;
-                          return const Center(
-                            child: CircularProgressIndicator(
-                              color: Color(0xFFE0113A),
-                            ),
-                          );
-                        },
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            color: const Color(0xFF1A1A1A),
-                            child: const Center(
-                              child: Icon(
-                                Icons.bluetooth,
-                                size: 72,
-                                color: Colors.white38,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                    // Render dibujado sobre negro, sin fotos de
+                    // tienda con fondo blanco. En V1 se anima
+                    // según el estado real de conexión.
+                    child: version == 1
+                        ? ConnectingLightstick(state: state, version: 1)
+                        : const LightstickRender(version: 2, lit: false),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -860,9 +893,9 @@ class _LightstickCard extends StatelessWidget {
                         gradient: highlighted
                             ? const LinearGradient(
                                 colors: [
-                                  Color(0xFFFF4D6D),
-                                  Color(0xFFE0113A),
-                                  Color(0xFF9E0B25),
+                                  Color(0xFFFF5C73),
+                                  Color(0xFFDC143C),
+                                  Color(0xFF8B0A24),
                                 ],
                               )
                             : null,
@@ -872,7 +905,7 @@ class _LightstickCard extends StatelessWidget {
                             ? [
                                 BoxShadow(
                                   color:
-                                      const Color(0xFFE0113A).withOpacity(0.45),
+                                      const Color(0xFFDC143C).withOpacity(0.45),
                                   blurRadius: 14,
                                   spreadRadius: 1,
                                 ),
@@ -893,7 +926,7 @@ class _LightstickCard extends StatelessWidget {
                       footerIcon,
                       size: 19,
                       color: highlighted
-                          ? const Color(0xFFFF4D6D)
+                          ? const Color(0xFFFF5C73)
                           : Colors.white54,
                     ),
                     const SizedBox(width: 6),
@@ -950,7 +983,7 @@ class _DeviceTile extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: const Color(0xFFE0113A).withOpacity(0.30),
+          color: const Color(0xFFDC143C).withOpacity(0.30),
         ),
       ),
       // Material propio transparente: sin esto, el DecoratedBox de
@@ -970,15 +1003,15 @@ class _DeviceTile extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFFFF4D6D),
-                  Color(0xFFE0113A),
-                  Color(0xFF9E0B25)
+                  Color(0xFFFF5C73),
+                  Color(0xFFDC143C),
+                  Color(0xFF8B0A24)
                 ],
               ),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFE0113A).withOpacity(0.45),
+                  color: const Color(0xFFDC143C).withOpacity(0.45),
                   blurRadius: 14,
                   spreadRadius: 1,
                 ),
@@ -1004,10 +1037,10 @@ class _DeviceTile extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE0113A).withOpacity(0.18),
+                    color: const Color(0xFFDC143C).withOpacity(0.18),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: const Color(0xFFE0113A).withOpacity(0.55),
+                      color: const Color(0xFFDC143C).withOpacity(0.55),
                     ),
                   ),
                   child: const Text(
@@ -1015,7 +1048,7 @@ class _DeviceTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFFFF4D6D),
+                      color: Color(0xFFFF5C73),
                     ),
                   ),
                 ),
@@ -1064,17 +1097,17 @@ class _SavedDeviceCard extends StatelessWidget {
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
           colors: [
-            const Color(0xFFE0113A).withOpacity(0.16),
+            const Color(0xFFDC143C).withOpacity(0.16),
             const Color(0xFF2A050B).withOpacity(0.65),
           ],
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: const Color(0xFFE0113A).withOpacity(0.45),
+          color: const Color(0xFFDC143C).withOpacity(0.45),
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFE0113A).withOpacity(0.16),
+            color: const Color(0xFFDC143C).withOpacity(0.16),
             blurRadius: 20,
             spreadRadius: 1,
           ),
@@ -1093,15 +1126,15 @@ class _SavedDeviceCard extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFFFF4D6D),
-                  Color(0xFFE0113A),
-                  Color(0xFF9E0B25),
+                  Color(0xFFFF5C73),
+                  Color(0xFFDC143C),
+                  Color(0xFF8B0A24),
                 ],
               ),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFE0113A).withOpacity(0.45),
+                  color: const Color(0xFFDC143C).withOpacity(0.45),
                   blurRadius: 14,
                   spreadRadius: 1,
                 ),
