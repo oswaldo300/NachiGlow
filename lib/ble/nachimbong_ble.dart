@@ -238,10 +238,6 @@ class NachimbongBle extends ChangeNotifier {
   /// bien. Conteo ACK/SIN ACK por preset en esta sesión de la app.
   final Map<int, ({int ack, int sinAck})> _presetAckCounts = {};
 
-  /// Preset que quedó SIN ACK con variante 02: en la siguiente
-  /// conexión exitosa se reintenta UNA vez con variante 01
-  /// (experimento, sin bucle) y se registra el resultado.
-  int? _pendingVariantExperiment;
   int _a5RxCount = 0; // respuestas RX A5 vistas (auditoría color fijo)
   void setShowActive(bool active) => _showActive = active;
 
@@ -543,7 +539,6 @@ class NachimbongBle extends ChangeNotifier {
     // Batería por el servicio estándar 180f/2a19 (lectura +
     // notificaciones). Sin tramas B2: nunca respondieron en vivo.
     await _initBattery();
-    await _runVariantExperiment();
 
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
@@ -864,7 +859,7 @@ class NachimbongBle extends ChangeNotifier {
     _setState(NachimbongState.verifyingColor);
     _logLine('Verificación de color: el lightstick va a prender de un '
         'color, toca ese color en pantalla.');
-    await _sendPresetFrame(target.preset, queueExperiment: false);
+    await _sendPresetFrame(target.preset);
 
     final chosen = await _colorCompleter!.future.timeout(
       const Duration(seconds: 120),
@@ -1367,12 +1362,9 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   /// Manda un preset A5 y registra el conteo ACK/SIN ACK de ese
-  /// preset en la sesión. Si queda SIN ACK con variante 02, lo
-  /// recuerda para el experimento de variante 01 en la siguiente
-  /// conexión (una sola vez, sin bucle).
+  /// preset en la sesión.
   Future<bool> _sendPresetFrame(int preset,
       {int variant = 0x02,
-      bool queueExperiment = true,
       bool quiet = false,
       bool auditRx = false,
       Duration timeout = const Duration(seconds: 2)}) async {
@@ -1399,31 +1391,7 @@ class NachimbongBle extends ChangeNotifier {
           '${acked ? 'ACK' : 'SIN ACK'} · sesión ACK ${updated.ack}, '
           'SIN ACK ${updated.sinAck}');
     }
-    if (!acked && variant == 0x02 && queueExperiment) {
-      _pendingVariantExperiment = preset;
-      _logLine('Preset $preset SIN ACK: en la siguiente conexión '
-          'se probará una vez con variante 01.');
-    }
     return acked;
-  }
-
-  /// Experimento de un solo intento: tras una conexión exitosa,
-  /// si un preset quedó SIN ACK con variante 02, reintentarlo con
-  /// variante 01 y registrar si responde. No se repite.
-  Future<void> _runVariantExperiment() async {
-    final preset = _pendingVariantExperiment;
-    if (preset == null) return;
-    _pendingVariantExperiment = null;
-    _logLine('Experimento variante 01 preset $preset '
-        '(${presets[preset].name}): reintentando una vez...');
-    try {
-      final acked =
-          await _sendPresetFrame(preset, variant: 0x01, queueExperiment: false);
-      _logLine('Experimento variante 01 preset $preset: '
-          '${acked ? 'ACK (respondió)' : 'SIN ACK (tampoco respondió)'}');
-    } catch (e) {
-      _logLine('Experimento variante 01 preset $preset: falló ($e)');
-    }
   }
 
   /// UUID corto para el registro: 000092a4-... -> 92a4.

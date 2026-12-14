@@ -179,7 +179,9 @@ class SettingsScreen extends StatelessWidget {
                             children: [
                               for (final accent in AppAccent.values)
                                 ChoiceChip(
-                                  label: Text(accent.label),
+                                  label: Text(accent == AppAccent.materialYou
+                                      ? accent.label
+                                      : tr('accent${accent.name[0].toUpperCase()}${accent.name.substring(1)}')),
                                   selected: settings.accent == accent,
                                   avatar: accent == AppAccent.materialYou
                                       ? const Icon(Icons.palette_outlined,

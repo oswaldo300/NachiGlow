@@ -35,6 +35,10 @@ const Map<String, List<String>> _strings = {
     '自動で保存されます。アプリはこの言語を維持します。'
   ],
   'theme': ['App theme', 'Tema de la app', 'Tema do app', '앱 테마', 'アプリのテーマ'],
+  'accentCrimson': ['Crimson', 'Carmesí', 'Carmesim', '크림슨', 'クリムゾン'],
+  'accentOrange': ['Orange', 'Naranja', 'Laranja', '주황', 'オレンジ'],
+  'accentGreen': ['Green', 'Verde', 'Verde', '초록', 'グリーン'],
+  'accentBlue': ['Blue', 'Azul', 'Azul', '파랑', 'ブルー'],
   'themeHint': [
     'Applies instantly, no restart. Material You uses your phone colors; crimson is the Nachimbong tone.',
     'El tema se aplica al instante, sin reiniciar. Material You usa los colores de tu teléfono; el carmesí es el tono del Nachimbong.',
