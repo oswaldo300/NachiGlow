@@ -288,7 +288,7 @@ class NachimbongBle extends ChangeNotifier {
 
   /// Último preset usado (por defecto rojo, preset 1; el 0 es
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
-  int _lastPreset = 1;
+  int _lastPreset = 20;
 
   /// Último brillo elegido en la UI (0-10). NO se manda: el A3
   /// nunca tuvo RX ni efecto visible en vivo y es sospechoso de
@@ -515,7 +515,19 @@ class NachimbongBle extends ChangeNotifier {
       // powerOn reaplica el último preset del usuario: tras una
       // caída el stick vuelve a blanco, y esto lo regresa solo a
       // su color sin que toque nada.
-      await powerOn();
+      // Nunca reaplicar rojo/naranja/ámbar al conectar o
+      // reconectar: en vivo dejan el stick bloqueado en ese
+      // color y sin poder reconectar. Se restaura azul (20);
+      // el usuario puede elegir otro color ya conectado.
+      var restorePreset = _lastPreset;
+      if (restorePreset == 1 || restorePreset == 2 || restorePreset == 3) {
+        _logLine('Estado restaurado: el último preset era '
+            '$restorePreset (${presets[restorePreset].name}); '
+            'no se reaplica al conectar para no bloquear el '
+            'stick, se restaura azul (20).');
+        restorePreset = 20;
+      }
+      await powerOn(preset: restorePreset);
       if (_reconnecting) {
         _logLine('Estado restaurado: preset $_lastPreset '
             '(${presets[_lastPreset].name}) reaplicado tras reconectar.');
@@ -810,38 +822,22 @@ class NachimbongBle extends ChangeNotifier {
       return;
     }
 
-    if (!forceVerification) {
-      // El B7 leyó PIN 00 00: en vivo el stick no conserva el PIN
-      // entre desconexiones y pedía colores en cada conexión. Si
-      // este MAC ya tiene PIN recordado en la app, confirmar con
-      // ese PIN primero; solo si el stick lo rechaza o no responde
-      // se cae a la verificación de color.
-      final stored = await _storedPinForCurrentDevice();
-      if (stored != null) {
-        _logLine('PIN recordado para este lightstick: '
-            '${stored.$1} ${stored.$2}. Confirmando sin colores...');
-        try {
-          await Future.delayed(const Duration(seconds: 1));
-          _logLine('→ AD: confirmar PIN recordado');
-          await _sendAdAndWaitPaso(
-            [0xFF, 0xAD, 0x03, 0x02, stored.$1, stored.$2, 0xFF],
-            2,
-            timeout: const Duration(seconds: 5),
-          );
-          _logLine('Handshake AD completo con PIN recordado, '
-              'sin verificación de color.');
-          await _rememberPin(stored.$1, stored.$2);
-          return;
-        } catch (e) {
-          _logLine('El PIN recordado no sirvió '
-              '(${e.toString().replaceFirst('Exception: ', '')}). '
-              'Paso a verificación de color.');
-        }
-      }
+    // PIN 0 0: NUNCA confirmar un PIN recordado en la app.
+    // En vivo eso dejaba la sesión sin autorizar: entraba sin
+    // pedir colores, se caía a reconectar y el stick quedaba
+    // bloqueado en rojo. Flujo oficial: verificación de color
+    // completa y registro AD nuevo, siempre.
+    if (pin1 == 0 && pin2 == 0) {
+      _logLine('El stick reporta PIN 0 0: verificación de color '
+          'completa, sin confirmar PIN recordado.');
     }
 
     // Sin PIN: verificación de color, como la app oficial.
-    final target = colorChoices[Random().nextInt(colorChoices.length)];
+    // Preview solo con colores fríos (verde/azul): el rojo y el
+    // ámbar han bloqueado el stick en vivo, ni en verificación.
+    final coldChoices =
+        colorChoices.where((c) => c.preset == 10 || c.preset == 20).toList();
+    final target = coldChoices[Random().nextInt(coldChoices.length)];
     _lastPreset = target.preset;
     _lastRgb = [
       (target.argb >> 16) & 0xFF,
@@ -891,17 +887,6 @@ class NachimbongBle extends ChangeNotifier {
         [0xFF, 0xAD, 0x03, 0x02, newPin1, newPin2, 0xFF], 2);
     _logLine('Handshake AD completo.');
     await _rememberPin(newPin1, newPin2);
-  }
-
-  /// PIN recordado en la app para el MAC actual, si existe.
-  Future<(int, int)?> _storedPinForCurrentDevice() async {
-    final store = _savedDevices;
-    final mac = connectedMac;
-    if (store == null || mac == null) return null;
-    if (!store.loaded) await store.load();
-    final saved = store.byMac(mac);
-    if (saved == null || !saved.hasPin) return null;
-    return (saved.pin1!, saved.pin2!);
   }
 
   /// Guarda el PIN del handshake exitoso: en memoria para el
@@ -1283,61 +1268,6 @@ class NachimbongBle extends ChangeNotifier {
     _lastBrightness = level.clamp(0, 10);
     _logLine('Brillo $_lastBrightness: no confirmado en este '
         'lightstick, no se manda A3.');
-  }
-
-  /// ADAPTER (diagnóstico de solo lectura, separado del camino
-  /// de envío estable): consultas de concierto C3/C6/C8/CA de
-  /// la app oficial (PlaceResultActivity). No escribe datos de
-  /// asiento (C5/C7/C9 nunca se mandan). Escucha RX con una
-  /// suscripción temporal propia; no toca el handshake ni la
-  /// cola estable más allá de encolar estas 4 lecturas con el
-  /// _write estable.
-  Future<List<({String code, bool responded, String detail})>>
-      runSeatDiagnostic() async {
-    if (_state != NachimbongState.connected || _rxChar == null) {
-      throw StateError('No conectado al lightstick.');
-    }
-    _logLine('=== CONCERT PROBE START (solo lectura C3/C6/C8/CA) ===');
-    final results = <({String code, bool responded, String detail})>[];
-    for (final opcode in [0xC3, 0xC6, 0xC8, 0xCA]) {
-      final code = opcode.toRadixString(16).toUpperCase();
-      final waiter = Completer<List<int>>();
-      final sub = _rxChar!.onValueReceived.listen((data) {
-        if (data.length >= 2 &&
-            data[0] == 0xFF &&
-            data[1] == opcode &&
-            !waiter.isCompleted) {
-          waiter.complete(List<int>.of(data));
-        }
-      });
-      _logLine('Diagnóstico → TX FF $code 00 FF');
-      final acked = await _write([0xFF, opcode, 0x00, 0xFF]);
-      _logLine('Diagnóstico $code: escritura '
-          '${acked ? 'con ACK' : 'SIN ACK'}, esperando RX 2 s...');
-      final frame = await waiter.future.timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => <int>[],
-      );
-      await sub.cancel();
-      if (frame.isEmpty) {
-        _logLine('CONCERT PROBE $code RX: SIN RESPUESTA (timeout 2 s).');
-        results.add((code: code, responded: false, detail: 'timeout'));
-      } else {
-        final payload = frame.length > 3 ? frame.sublist(3) : <int>[];
-        final allZero = payload.every((b) => b == 0);
-        _logLine('CONCERT PROBE $code RX: ${_hex(frame)} '
-            '(${allZero ? 'payload en ceros' : 'payload con datos'}).');
-        results.add((
-          code: code,
-          responded: true,
-          detail: allZero ? 'zeros' : _hex(frame),
-        ));
-      }
-    }
-    final answered = results.where((r) => r.responded).length;
-    _logLine('=== CONCERT PROBE END: respondieron $answered de '
-        '${results.length} (C3/C6/C8/CA) ===');
-    return results;
   }
 
   /// Reinicia el lightstick.
