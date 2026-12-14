@@ -200,7 +200,28 @@ class _ControlScreenState extends State<ControlScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 10),
+              // Interruptor Power ON/OFF visible, como la app V2
+              // (el orbe también prende/apaga al tocarlo).
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text('Power',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600, letterSpacing: 1.2)),
+                  const SizedBox(width: 8),
+                  Switch(
+                    value: _isOn,
+                    activeColor: _red,
+                    onChanged: _busyAction != null
+                        ? null
+                        : (_) => _togglePower(),
+                  ),
+                  Text(_isOn ? 'ON' : 'OFF',
+                      style: const TextStyle(color: Colors.white54)),
+                ],
+              ),
+              const SizedBox(height: 22),
               const _SectionTitle('Color'),
               const SizedBox(height: 10),
               _GlassCard(
@@ -264,7 +285,7 @@ class _ControlScreenState extends State<ControlScreen> {
               const _SectionTitle('Brillo'),
               const SizedBox(height: 4),
               const Text(
-                'Comando oficial A3, en verificación en vivo',
+                'Brillo por software sobre el color (el A3 oficial lo ignora el firmware)',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -303,11 +324,45 @@ class _ControlScreenState extends State<ControlScreen> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _SectionTitle('Modos de efecto'),
+              const _SectionTitle('Modos'),
               const SizedBox(height: 10),
               _GlassCard(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Fijo',
+                        icon: Icons.circle,
+                        selected: showMode == LightMode.fixed,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.fixed),
+                      ),
+                      description: 'Luz fija en el color elegido (ON).',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Flash',
+                        icon: Icons.flash_on,
+                        selected: showMode == LightMode.strobe,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.strobe),
+                      ),
+                      description: 'Destellos del color elegido.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Respiración',
+                        icon: Icons.air,
+                        selected: showMode == LightMode.breathing,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.breathing),
+                      ),
+                      description: 'Dimming: sube y baja de intensidad suave.',
+                    ),
                     _EffectRow(
                       pill: _Pill(
                         label: 'Party',
@@ -317,44 +372,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.party),
                       ),
-                      description: 'Fiesta: colores rápidos y saltos '
-                          'de tono al ritmo.',
-                    ),
-                    _EffectRow(
-                      pill: _Pill(
-                        label: 'Therapy',
-                        icon: Icons.spa,
-                        selected: showMode == LightMode.therapy,
-                        onTap: _busyAction != null
-                            ? null
-                            : () => _startShow(LightMode.therapy),
-                      ),
-                      description: 'Transiciones suaves y lentas, '
-                          'para relajarse.',
-                    ),
-                    _EffectRow(
-                      pill: _Pill(
-                        label: 'Candle',
-                        icon: Icons.local_fire_department,
-                        selected: showMode == LightMode.candle,
-                        onTap: _busyAction != null
-                            ? null
-                            : () => _startShow(LightMode.candle),
-                      ),
-                      description: 'Parpadeo cálido tipo vela, '
-                          'brillo que respira.',
-                    ),
-                    _EffectRow(
-                      pill: _Pill(
-                        label: 'Two Color',
-                        icon: Icons.gradient,
-                        selected: showMode == LightMode.twoColor,
-                        onTap: _busyAction != null
-                            ? null
-                            : () => _startShow(LightMode.twoColor),
-                      ),
-                      description: 'Alterna entre dos colores, '
-                          'ida y vuelta.',
+                      description: 'Fiesta: colores rápidos y saltos de tono.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -365,16 +383,249 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.rainbow),
                       ),
-                      description: 'Arcoíris continuo por todo '
-                          'el espectro.',
+                      description: 'Arcoíris continuo por todo el espectro.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Rotaciones',
+                        icon: Icons.rotate_right,
+                        selected: showMode == LightMode.rotations,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.rotations),
+                      ),
+                      description: 'El tono gira continuo por el círculo de color.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Degradado',
+                        icon: Icons.blur_linear,
+                        selected: showMode == LightMode.gradient,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.gradient),
+                      ),
+                      description: 'Fundido ida y vuelta entre 2 colores.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Therapy',
+                        icon: Icons.spa,
+                        selected: showMode == LightMode.therapy,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.therapy),
+                      ),
+                      description: 'Transiciones suaves y lentas, para relajarse.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Candle',
+                        icon: Icons.local_fire_department,
+                        selected: showMode == LightMode.candle,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.candle),
+                      ),
+                      description: 'Parpadeo cálido tipo vela.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Two Color',
+                        icon: Icons.gradient,
+                        selected: showMode == LightMode.twoColor,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.twoColor),
+                      ),
+                      description: 'Alterna entre dos colores, ida y vuelta.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Personalizado',
+                        icon: Icons.palette_outlined,
+                        selected: showMode == LightMode.custom,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.custom),
+                      ),
+                      description: 'Tu secuencia de 2 a 4 colores.',
+                    ),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Música',
+                        icon: Icons.music_note,
+                        selected: showMode == LightMode.music,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.music),
+                      ),
+                      description: 'Reacciona al ritmo con el micrófono.',
                       last: true,
                     ),
+                  if (showMode == LightMode.gradient ||
+                      showMode == LightMode.twoColor ||
+                      showMode == LightMode.custom) ...[
+                    const SizedBox(height: 18),
+                    Text(
+                      showMode == LightMode.gradient
+                          ? 'Colores del degradado (toca uno para pintarlo con el color de la rueda)'
+                          : 'Colores del show (toca uno para pintarlo con el color de la rueda)',
+                      style: const TextStyle(
+                          color: Colors.white54, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (var i = 0;
+                            i < (showMode == LightMode.custom ? 4 : 2);
+                            i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: _GlossyDot(
+                              color: _showColors[i],
+                              size: 46,
+                              selected: true,
+                              onTap: () {
+                                setState(() {
+                                  _showColors[i] = _color;
+                                  _engine.colors = List.of(_showColors);
+                                });
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (showMode == LightMode.custom) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Text('Fundido'),
+                        Switch(
+                          value: _fade,
+                          activeColor: _red,
+                          onChanged: (v) {
+                            setState(() => _fade = v);
+                            _engine.fade = v;
+                          },
+                        ),
+                        const Text('Salto',
+                            style: TextStyle(color: Colors.white54)),
+                      ],
+                    ),
+                  ],
+                  if (showMode != null && showMode != LightMode.fixed) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Text('Velocidad'),
+                        Expanded(
+                          child: _RedSlider(
+                            value: _speed,
+                            min: 0.5,
+                            max: 3.0,
+                            divisions: 5,
+                            label: '${_speed.toStringAsFixed(1)}x',
+                            onChanged: (v) {
+                              setState(() => _speed = v);
+                              _engine.speed = v;
+                            },
+                          ),
+                        ),
+                        SizedBox(
+                          width: 42,
+                          child: Text(
+                            '${_speed.toStringAsFixed(1)}x',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (showMode == LightMode.music) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: _red.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: _red.withOpacity(0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: const BoxDecoration(
+                                  color: _red,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _engine.music.isListening
+                                      ? 'Escuchando... la luz baila con la música'
+                                      : 'El micrófono está apagado',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ListenableBuilder(
+                            listenable: _engine.music,
+                            builder: (context, _) => ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: _engine.music.level,
+                                minHeight: 8,
+                                color: _red,
+                                backgroundColor: Colors.white12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'El micrófono capta la música del altavoz y '
+                            'el sonido del concierto. Cada golpe cambia '
+                            'de color y el brillo sigue el volumen.',
+                            style: TextStyle(
+                                color: Colors.white54, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (showRunning) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () => _run('parar', () => _engine.stop()),
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Parar show'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _redLight,
+                        side: BorderSide(color: _red.withOpacity(0.6)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                  ],
+
                   ],
                 ),
               ),
               const SizedBox(height: 22),
               _CollapsibleSection(
-                title: 'Modo autónomo (sin conexión)',
+                title: 'Modos sin conexión (autónomos)',
                 subtitle: 'Manda el efecto nativo y desconecta a '
                     'propósito: sigue corriendo en el lightstick '
                     'aunque se pierda la conexión. Experimental.',
@@ -436,213 +687,6 @@ class _ControlScreenState extends State<ControlScreen> {
                       description: 'Arcoíris continuo.',
                       last: true,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-              _CollapsibleSection(
-                title: 'Modos de luz',
-                subtitle: 'Shows como los teclados gamer: elige un '
-                    'modo y la app manda los colores sola.',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _Pill(
-                            label: 'Fijo',
-                            icon: Icons.circle,
-                            selected: showMode == LightMode.fixed,
-                            onTap: () => _startShow(LightMode.fixed)),
-                        _Pill(
-                            label: 'Degradado',
-                            icon: Icons.blur_linear,
-                            selected: showMode == LightMode.gradient,
-                            onTap: () => _startShow(LightMode.gradient)),
-                        _Pill(
-                            label: 'Arcoíris',
-                            icon: Icons.waves,
-                            selected: showMode == LightMode.rainbow,
-                            onTap: () => _startShow(LightMode.rainbow)),
-                        _Pill(
-                            label: 'Respiración',
-                            icon: Icons.air,
-                            selected: showMode == LightMode.breathing,
-                            onTap: () => _startShow(LightMode.breathing)),
-                        _Pill(
-                            label: 'Estrobo',
-                            icon: Icons.flash_on,
-                            selected: showMode == LightMode.strobe,
-                            onTap: () => _startShow(LightMode.strobe)),
-                        _Pill(
-                            label: 'Personalizado',
-                            icon: Icons.palette_outlined,
-                            selected: showMode == LightMode.custom,
-                            onTap: () => _startShow(LightMode.custom)),
-                        _Pill(
-                            label: 'Música',
-                            icon: Icons.music_note,
-                            selected: showMode == LightMode.music,
-                            onTap: () => _startShow(LightMode.music)),
-                      ],
-                    ),
-                    if (showMode == LightMode.gradient ||
-                        showMode == LightMode.custom) ...[
-                      const SizedBox(height: 18),
-                      Text(
-                        showMode == LightMode.gradient
-                            ? 'Colores del degradado (toca uno para pintarlo con el color de la rueda)'
-                            : 'Colores del show (toca uno para pintarlo con el color de la rueda)',
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 13),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          for (var i = 0;
-                              i < (showMode == LightMode.gradient ? 2 : 4);
-                              i++)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: _GlossyDot(
-                                color: _showColors[i],
-                                size: 46,
-                                selected: true,
-                                onTap: () {
-                                  setState(() {
-                                    _showColors[i] = _color;
-                                    _engine.colors = List.of(_showColors);
-                                  });
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                    if (showMode == LightMode.custom) ...[
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          const Text('Fundido'),
-                          Switch(
-                            value: _fade,
-                            activeColor: _red,
-                            onChanged: (v) {
-                              setState(() => _fade = v);
-                              _engine.fade = v;
-                            },
-                          ),
-                          const Text('Salto',
-                              style: TextStyle(color: Colors.white54)),
-                        ],
-                      ),
-                    ],
-                    if (showMode != null && showMode != LightMode.fixed) ...[
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          const Text('Velocidad'),
-                          Expanded(
-                            child: _RedSlider(
-                              value: _speed,
-                              min: 0.5,
-                              max: 3.0,
-                              divisions: 5,
-                              label: '${_speed.toStringAsFixed(1)}x',
-                              onChanged: (v) {
-                                setState(() => _speed = v);
-                                _engine.speed = v;
-                              },
-                            ),
-                          ),
-                          SizedBox(
-                            width: 42,
-                            child: Text(
-                              '${_speed.toStringAsFixed(1)}x',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (showMode == LightMode.music) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: _red.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: _red.withOpacity(0.35)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: const BoxDecoration(
-                                    color: _red,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    _engine.music.isListening
-                                        ? 'Escuchando... la luz baila con la música'
-                                        : 'El micrófono está apagado',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            ListenableBuilder(
-                              listenable: _engine.music,
-                              builder: (context, _) => ClipRRect(
-                                borderRadius: BorderRadius.circular(999),
-                                child: LinearProgressIndicator(
-                                  value: _engine.music.level,
-                                  minHeight: 8,
-                                  color: _red,
-                                  backgroundColor: Colors.white12,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'El micrófono capta la música del altavoz y '
-                              'el sonido del concierto. Cada golpe cambia '
-                              'de color y el brillo sigue el volumen.',
-                              style: TextStyle(
-                                  color: Colors.white54, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (showRunning) ...[
-                      const SizedBox(height: 16),
-                      OutlinedButton.icon(
-                        onPressed: () => _run('parar', () => _engine.stop()),
-                        icon: const Icon(Icons.stop),
-                        label: const Text('Parar show'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _redLight,
-                          side: BorderSide(color: _red.withOpacity(0.6)),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
