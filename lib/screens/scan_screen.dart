@@ -142,8 +142,7 @@ class _ScanScreenState extends State<ScanScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text(tr('forgetLs')),
         content: Text(
-          '"${saved.customName}" dejará de aparecer en Mis lightsticks. '
-          'Podrás encontrarlo de nuevo con el escaneo normal.',
+          tr('forgetBody').replaceAll('{name}', saved.customName),
           style: const TextStyle(color: Colors.white70),
         ),
         actions: [
@@ -162,7 +161,9 @@ class _ScanScreenState extends State<ScanScreen> {
     await widget.savedDevices.forget(saved.mac);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Se olvidó "${saved.customName}"')),
+        SnackBar(
+            content:
+                Text(tr('forgot').replaceAll('{name}', saved.customName))),
       );
     }
   }

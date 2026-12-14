@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'app_settings.dart';
+import 'l10n.dart';
 import 'ble/nachimbong_ble.dart';
 import 'ble/saved_devices.dart';
 import 'screens/control_screen.dart';
@@ -232,31 +233,30 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _showSaveDeviceDialog(String mac) async {
-    final controller = TextEditingController(text: 'Lightstick de ');
+    final controller = TextEditingController(text: tr('saveLsPrefix'));
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1A0308),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('Guardar lightstick'),
+        title: Text(tr('saveLsTitle')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Ponle un nombre para reconocerlo y conectar más rápido '
-              'la próxima vez, sin buscarlo en el escaneo.',
-              style: TextStyle(color: Colors.white70),
+            Text(
+              tr('saveLsBody'),
+              style: const TextStyle(color: Colors.white70),
             ),
             const SizedBox(height: 16),
             TextField(
               controller: controller,
               autofocus: true,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Nombre',
-                hintText: 'Lightstick de...',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: tr('name'),
+                hintText: tr('saveLsHint'),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -264,11 +264,11 @@ class _HomePageState extends State<HomePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Ahora no'),
+            child: Text(tr('notNow')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Guardar'),
+            child: Text(tr('save')),
           ),
         ],
       ),
@@ -285,7 +285,7 @@ class _HomePageState extends State<HomePage> {
     ));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Guardado como "$name"')),
+        SnackBar(content: Text(tr('savedAs').replaceAll('{name}', name))),
       );
     }
   }

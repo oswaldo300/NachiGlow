@@ -36,7 +36,7 @@ const Map<String, List<String>> _strings = {
   ],
   'theme': ['App theme', 'Tema de la app', 'Tema do app', '앱 테마', 'アプリのテーマ'],
   'accentCrimson': ['Crimson', 'Carmesí', 'Carmesim', '크림슨', 'クリムゾン'],
-  'accentOrange': ['Orange', 'Naranja', 'Laranja', '주황', 'オレンジ'],
+  'accentYellow': ['Yellow', 'Amarillo', 'Amarelo', '노랑', '黄色'],
   'accentGreen': ['Green', 'Verde', 'Verde', '초록', 'グリーン'],
   'accentBlue': ['Blue', 'Azul', 'Azul', '파랑', 'ブルー'],
   'themeHint': [
@@ -509,6 +509,64 @@ const Map<String, List<String>> _strings = {
     'Baterias novas',
     '새 배터리',
     '新しい電池'
+  ],
+  'saveLsTitle': ['Save lightstick', 'Guardar lightstick', 'Salvar lightstick', '라이트스틱 저장', 'ライトスティックを保存'],
+  'saveLsBody': [
+    'Give it a name to recognize it and connect faster next time, without scanning.',
+    'Ponle un nombre para reconocerlo y conectar más rápido la próxima vez, sin buscarlo en el escaneo.',
+    'Dê um nome para reconhecê-lo e conectar mais rápido da próxima vez, sem escanear.',
+    '이름을 붙이면 다음에 스캔 없이 더 빠르게 연결할 수 있습니다.',
+    '名前を付けると、次回スキャンせずに素早く接続できます。'
+  ],
+  'saveLsPrefix': ['Lightstick of ', 'Lightstick de ', 'Lightstick de ', '라이트스틱 ', 'ライトスティック '],
+  'saveLsHint': ['Lightstick of...', 'Lightstick de...', 'Lightstick de...', '라이트스틱...', 'ライトスティック...'],
+  'notNow': ['Not now', 'Ahora no', 'Agora não', '나중에', '今はしない'],
+  'savedAs': ['Saved as "{name}"', 'Guardado como "{name}"', 'Salvo como "{name}"', '"{name}"으로 저장됨', '「{name}」として保存しました'],
+  'forgetBody': [
+    '"{name}" will stop appearing in My lightsticks. You can find it again with a normal scan.',
+    '"{name}" dejará de aparecer en Mis lightsticks. Podrás encontrarlo de nuevo con el escaneo normal.',
+    '"{name}" deixará de aparecer em Meus lightsticks. Você pode encontrá-lo de novo com a busca normal.',
+    '"{name}"은(는) 내 라이트스틱에 더 이상 표시되지 않습니다. 일반 스캔으로 다시 찾을 수 있습니다.',
+    '「{name}」はマイライトスティックに表示されなくなります。通常のスキャンで再度見つけられます。'
+  ],
+  'forgot': ['Forgot "{name}"', 'Se olvidó "{name}"', 'Esqueceu "{name}"', '"{name}"을(를) 잊었습니다', '「{name}」を忘れました'],
+  'reportSubject': ['NachiGlow: error report', 'NachiGlow: reporte de error', 'NachiGlow: relatório de erro', 'NachiGlow: 오류 보고', 'NachiGlow: エラーレポート'],
+  'reportBody': [
+    'Describe the problem:\n\n\n---\nLast BLE log lines (the full log is copied to your clipboard):\n',
+    'Describe el problema:\n\n\n---\nÚltimas líneas del registro BLE (el completo quedó copiado en tu portapapeles):\n',
+    'Descreva o problema:\n\n\n---\nÚltimas linhas do registro BLE (o completo foi copiado para a área de transferência):\n',
+    '문제를 설명해 주세요:\n\n\n---\n최근 BLE 로그 (전체 로그는 클립보드에 복사됨):\n',
+    '問題を説明してください:\n\n\n---\n最近のBLEログ（全体はクリップボードにコピー済み）:\n'
+  ],
+  'reportCopied': [
+    'Full log copied in case you need to paste it',
+    'Registro completo copiado por si lo necesitas pegar',
+    'Registro completo copiado caso precise colar',
+    '필요하면 붙여넣을 수 있도록 전체 로그를 복사했습니다',
+    '貼り付けが必要な場合に備え、全体ログをコピーしました'
+  ],
+  'reportMailFail': [
+    'Could not open email; log copied',
+    'No se pudo abrir el correo; registro copiado',
+    'Não foi possível abrir o e-mail; registro copiado',
+    '이메일을 열 수 없습니다. 로그를 복사했습니다',
+    'メールを開けませんでした。ログをコピーしました'
+  ],
+  'themeApplied': ['{name} theme applied', 'Tema {name} aplicado', 'Tema {name} aplicado', '{name} 테마 적용됨', '{name}テーマを適用しました'],
+  'materialYouUnavailable': [
+    'Material You is not available on this phone; crimson is used',
+    'Material You no está disponible en este teléfono; se usa el carmesí',
+    'O Material You não está disponível neste telefone; usa-se o carmesim',
+    '이 전화에서는 Material You를 사용할 수 없어 크림슨을 사용합니다',
+    'この端末ではMaterial Youが使えないため、クリムゾンを使用します'
+  ],
+  'dedicationTitle': ['For Steph', 'Para Steph', 'Para Steph', 'Steph에게', 'Stephへ'],
+  'dedicationBody': [
+    'Because your light shines brightest of all. This app exists so it never stops shining.',
+    'Porque tu luz es la que mejor brilla de todas. Esta app existe para que nunca deje de brillar.',
+    'Porque a sua luz é a que mais brilha de todas. Este app existe para que ela nunca pare de brilhar.',
+    '당신의 빛이 가장 밝게 빛나니까요. 이 앱은 그 빛이 꺼지지 않도록 존재합니다.',
+    'あなたの光が一番輝いているから。このアプリは、その光が消えないためにあります。'
   ],
   'batteryLowWarning': [
     'Low estimate: put in fresh batteries, especially if it disconnects on warm colors.',

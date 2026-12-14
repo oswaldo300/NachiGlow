@@ -52,11 +52,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // Correo de Oswaldo para reportes.
       path: 'oswaldomoreno300@protonmail.com',
       queryParameters: {
-        'subject': 'NachiGlow: reporte de error',
-        'body': 'Describe el problema:\n\n\n---\n'
-            'Últimas líneas del registro BLE '
-            '(el completo quedó copiado en tu portapapeles):\n'
-            '$_logExcerpt',
+        'subject': tr('reportSubject'),
+        'body': '${tr('reportBody')}$_logExcerpt',
       },
     );
     final ok = await launchUrl(url);
@@ -64,8 +61,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ok
-              ? 'Registro completo copiado por si lo necesitas pegar'
-              : 'No se pudo abrir el correo; registro copiado'),
+              ? tr('reportCopied')
+              : tr('reportMailFail')),
         ),
       );
     }
@@ -223,12 +220,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                             accent == AppAccent.materialYou &&
                                                     !settings
                                                         .materialYouAvailable
-                                                ? 'Material You no está '
-                                                    'disponible en este '
-                                                    'teléfono; se usa '
-                                                    'el carmesí'
-                                                : 'Tema ${accent.label} '
-                                                    'aplicado',
+                                                ? tr('materialYouUnavailable')
+                                                : tr('themeApplied').replaceAll(
+                                                    '{name}',
+                                                    accent ==
+                                                            AppAccent
+                                                                .materialYou
+                                                        ? accent.label
+                                                        : tr(
+                                                            'accent${accent.name[0].toUpperCase()}${accent.name.substring(1)}')),
                                           ),
                                           duration: const Duration(seconds: 2),
                                         ),
@@ -486,8 +486,8 @@ class _DedicationState extends State<_Dedication>
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Para Steph',
+            Text(
+              tr('dedicationTitle'),
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -495,11 +495,10 @@ class _DedicationState extends State<_Dedication>
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Porque tu luz es la que mejor brilla de todas. '
-              'Esta app existe para que nunca deje de brillar.',
+            Text(
+              tr('dedicationBody'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, height: 1.45),
+              style: const TextStyle(color: Colors.white60, height: 1.45),
             ),
           ],
         );

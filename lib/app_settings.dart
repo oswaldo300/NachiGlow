@@ -16,7 +16,7 @@ Color kCrimsonLight = const Color(0xFFFF5C73);
 /// Acentos elegibles en Configuraciones.
 enum AppAccent {
   crimson('Carmesí', Color(0xFFDC143C)),
-  orange('Naranja', Color(0xFFFF6D00)),
+  yellow('Amarillo', Color(0xFFFFC400)),
   green('Verde', Color(0xFF00C853)),
   blue('Azul', Color(0xFF2962FF)),
   materialYou('Material You', Color(0xFFDC143C));
@@ -57,6 +57,8 @@ class AppSettings extends ChangeNotifier {
     for (final a in AppAccent.values) {
       if (a.name == name) _accent = a;
     }
+    // El tema naranja pasó a amarillo; migra la preferencia.
+    if (name == 'orange') _accent = AppAccent.yellow;
     _connectionSound = prefs.getBool(_connSoundKey) ?? true;
     final lang = prefs.getString(_languageKey);
     for (final l in AppLanguage.values) {
