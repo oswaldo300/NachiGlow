@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import '../l10n.dart';
 import 'saved_devices.dart';
 
 /// Estado de la conexión con el lightstick.
@@ -73,7 +73,7 @@ class NachimbongBle extends ChangeNotifier {
   // Modos nativos A4: en vivo envenenaron la sesión (las
   // escrituras A5 siguientes quedaron SIN ACK), así que los
   // efectos conectados los corre el motor de shows con presets
-  // A5 variante 01. Las A4 solo se usan en modo autónomo
+  // A5 variante 02. Las A4 solo se usan en modo autónomo
   // (startAutonomousMode): mandar el efecto y desconectar.
 
   /// Tabla real de presets 0-27 del comando A5.
@@ -86,7 +86,7 @@ class NachimbongBle extends ChangeNotifier {
   /// corridos (el "rojo" de pantalla prendía azul).
   static const List<ColorChoice> presets = [
     ColorChoice(0, 0xFFFFFFFF, 'Blanco'),
-    ColorChoice(1, 0xFFD90429, 'Rojo'),
+    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
     ColorChoice(2, 0xFFFF5B00, 'Naranja'),
     ColorChoice(3, 0xFFFF8B00, 'Ámbar'),
     ColorChoice(4, 0xFFFFC800, 'Amarillo dorado'),
@@ -118,21 +118,15 @@ class NachimbongBle extends ChangeNotifier {
   /// Colores de la verificación: subconjunto de [presets] con el
   /// color real de cada índice (el 3 es ámbar, no amarillo).
   static const List<ColorChoice> colorChoices = [
-    ColorChoice(1, 0xFFD90429, 'Rojo'),
+    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
     ColorChoice(3, 0xFFFF8B00, 'Ámbar'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul puro'),
   ];
 
-  /// Colores REALES alcanzables, comprobados en vivo el 14 dic
-  /// 2026 dictando preset por preset: con A5 variante 02 (la
-  /// única vía que prende/cambia) el color depende solo de
-  /// preset % 4 -> 0 azul, 1 rojo, 2 verde, 3 naranja. La
-  /// variante 01 no enciende ni recolorea y el A9 directo no
-  /// recolorea y bloquea el LED, así que NO hay morado, rosa,
-  /// amarillo ni blanco alcanzables. Cada entrada usa un preset
-  /// representativo de su clase y se pinta con el color que de
-  /// verdad prende.
+  // ADAPTER (UI actual, no envía nada): colores reales que la
+  // pantalla de control pinta en el aro y mapeo RGB->color real.
+  // No participa en el camino de envío estable.
   static const List<ColorChoice> realColors = [
     ColorChoice(1, 0xFFD90429, 'Rojo'),
     ColorChoice(2, 0xFFFF5B00, 'Naranja'),
@@ -140,7 +134,6 @@ class NachimbongBle extends ChangeNotifier {
     ColorChoice(20, 0xFF0000FF, 'Azul'),
   ];
 
-  /// Color real alcanzable más cercano a un RGB pedido.
   static ColorChoice nearestRealColor(int r, int g, int b) {
     var best = realColors.first;
     var bestDistance = double.infinity;
@@ -167,10 +160,6 @@ class NachimbongBle extends ChangeNotifier {
   BluetoothDevice? get device => _device;
 
   BluetoothCharacteristic? _rxChar;
-
-  /// Mapa GATT completo de la última conexión, para re-loguearlo
-  /// en el diagnóstico (el registro tiene tope de 200 líneas).
-  List<String> _gattMap = [];
   BluetoothCharacteristic? _txChar;
 
   /// Característica estándar de batería (180f/2a19), si el stick
@@ -198,7 +187,6 @@ class NachimbongBle extends ChangeNotifier {
       List.unmodifiable(_verificationOptions);
 
   Completer<List<int>>? _b4Completer;
-  final Map<int, Completer<List<int>>> _diagWaiters = {};
   Completer<List<int>>? _b7Completer;
   Completer<List<int>>? _adCompleter;
   Completer<int>? _colorCompleter;
@@ -235,11 +223,6 @@ class NachimbongBle extends ChangeNotifier {
   /// LED encendido según el último comando de control.
   bool _ledOn = false;
 
-  /// true cuando el LED ya prendió con A5 variante 02 en esta
-  /// conexión: a partir de ahí el color se manda solo por A9 RGB
-  /// directo, sin repetir el 02 (que colapsa a preset % 4).
-  bool _ledLit = false;
-
   /// true cuando el color actual es un preset fijo (no RGB, no
   /// show, no modo de efecto): solo ahí reaplica el keep-alive.
   bool _fixedPresetMode = false;
@@ -255,6 +238,10 @@ class NachimbongBle extends ChangeNotifier {
   /// bien. Conteo ACK/SIN ACK por preset en esta sesión de la app.
   final Map<int, ({int ack, int sinAck})> _presetAckCounts = {};
 
+  /// Preset que quedó SIN ACK con variante 02: en la siguiente
+  /// conexión exitosa se reintenta UNA vez con variante 01
+  /// (experimento, sin bucle) y se registra el resultado.
+  int? _pendingVariantExperiment;
   void setShowActive(bool active) => _showActive = active;
 
   /// Registro visible desde el motor de efectos.
@@ -263,28 +250,21 @@ class NachimbongBle extends ChangeNotifier {
   /// true mientras corre el ciclo de reconexión automática.
   bool _reconnecting = false;
 
-  /// La UI distingue reconexión (se perdió ya conectado) de la
-  /// conexión inicial: el overlay dice "Reconectando..." y
-  /// muestra el aviso de reinicio por baterías.
+  // ADAPTER (UI actual): la pantalla distingue "Reconectando"
+  // de "Conectando", muestra intento n/6, aviso de reinicio y
+  // botón manual al agotar intentos. Solo expone estado del
+  // ciclo estable; no cambia tiempos ni tramas.
   bool get isReconnecting => _reconnecting;
-
-  /// Intento actual del ciclo de reconexión (1-6) y su tope.
   int _reconnectAttempt = 0;
   int get reconnectAttempt => _reconnectAttempt;
   static const int reconnectMaxAttempts = 6;
-
-  /// true cuando el ciclo de reconexión agotó sus intentos:
-  /// la UI deja de girar, muestra el aviso de reinicio en
-  /// grande y un botón de reintento manual. Nunca se queda
-  /// reintentando en bucle infinito.
   bool _reconnectExhausted = false;
   bool get reconnectExhausted => _reconnectExhausted;
 
-  /// Reintento manual tras agotar la reconexión automática
-  /// (p. ej. después de quitar y poner las baterías).
+  /// ADAPTER: reintento manual = volver a correr el ciclo
+  /// estable de reconexión tal cual.
   Future<void> retryReconnect() async {
-    final device = _device;
-    if (device == null || _connecting) return;
+    if (_device == null || _connecting) return;
     _reconnectExhausted = false;
     _intentionalDisconnect = false;
     _logLine('Reintento manual de reconexión pedido por el usuario.');
@@ -292,43 +272,28 @@ class NachimbongBle extends ChangeNotifier {
     await _scheduleReconnect();
   }
 
+  /// ADAPTER: el aviso de reinicio lo pinta la UI durante la
+  /// reconexión; el núcleo estable no produce este aviso.
+  String? get resetHint => null;
+
   /// Guardia de vuelo único: una sola conexión a la vez. Sin esto,
   /// tocar el dispositivo dos veces lanzaba dos flujos de conexión
   /// concurrentes (discoverServices y setNotifyValue repetidos en el
   /// log) que se pisaban entre sí.
   bool _connecting = false;
 
-  /// Cola de escrituras con prioridad: todas las tramas salen en
-  /// serie, nunca dos writeCharacteristic al mismo tiempo. Los
-  /// comandos del usuario van antes que el heartbeat, y el
-  /// heartbeat se descarta si ya hay algo en vuelo o en cola.
+  /// Cola de escrituras: todas las tramas salen en serie, nunca dos
+  /// writeCharacteristic al mismo tiempo.
   Future<void> _writeChain = Future<void>.value();
-  int _pendingWrites = 0;
-
-  /// Presets cálidos: en vivo (12:34-12:39, 14 dic 2026) el
-  /// stick confirma el color (ACK) y se cae 1-3 s después si
-  /// llega otra trama encima. Tras un cálido se guarda un
-  /// periodo de silencio de 1.5 s sin ninguna trama, ni
-  /// heartbeat, para que asiente el color.
-  static const Set<int> warmPresets = {1, 2, 3, 4, 5, 25, 26, 27};
-
-  /// Aviso amable tras un SIN ACK: parar de mandar y pedir
-  /// reinicio físico. La UI lo muestra; se limpia al conectar
-  /// o al siguiente ACK.
-  String? _resetHint;
-  String? get resetHint => _resetHint;
-
-  /// Espera de RX para el efecto nativo A4 (diagnóstico).
-  Completer<List<int>>? _a4Waiter;
 
   /// Último preset usado (por defecto rojo, preset 1; el 0 es
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 1;
 
-  /// Último brillo elegido en la UI (0-10). El A3 oficial se
-  /// manda igual (doBrightness), pero en vivo el firmware lo
-  /// ignora, así que el brillo real se aplica por software:
-  /// escalar el RGB del A9 por nivel/10.
+  /// Último brillo elegido en la UI (0-10). NO se manda: el A3
+  /// nunca tuvo RX ni efecto visible en vivo y es sospechoso de
+  /// las caídas ~11-12 s tras entrar a controles. Se guarda solo
+  /// para cuando se confirme un comando de brillo que funcione.
   int _lastBrightness = 10;
 
   /// Último color RGB aplicado, para reaplicarlo tras encender.
@@ -413,49 +378,14 @@ class NachimbongBle extends ChangeNotifier {
       _device = device;
       _intentionalDisconnect = false;
       _reconnecting = false;
-      _reconnectExhausted = false;
-      _reconnectAttempt = 0;
       _error = null;
-      // Hasta 3 intentos: en vivo (14 dic 2026) el stick
-      // rechazaba la conexión al instante con android-code 133
-      // una y otra vez (~1 s entre intentos). Entre intentos:
-      // cerrar el GATT, limpiar su caché, esperar 2-3 s y
-      // confirmar por escaneo que sigue anunciándose antes de
-      // reintentar. El código crudo solo va al registro; el
-      // usuario ve un mensaje claro en su idioma.
-      Object? lastError;
-      for (var attempt = 1; attempt <= 3; attempt++) {
-        try {
-          await _connectAndHandshake(device);
-          lastError = null;
-          break;
-        } catch (e) {
-          lastError = e;
-          _logLine('Intento $attempt de conexión falló: $e');
-          if (!_isConnectPhaseError(e) || attempt == 3) break;
-          await _resetGatt(device);
-          final wait = Duration(seconds: attempt + 1); // 2 s, 3 s
-          _logLine('Esperando ${wait.inSeconds} s antes de '
-              'reintentar (intento ${attempt + 1} de 3)...');
-          _setState(NachimbongState.connecting);
-          await Future.delayed(wait);
-          final seen = await _scanForMac(device.remoteId.str);
-          if (!seen) {
-            _logLine('El lightstick no se anunció en el escaneo; '
-                'no se quema otro intento.');
-            break;
-          }
-        }
-      }
-      if (lastError != null) {
-        // Nunca mostrar la excepción cruda (FlutterBluePlusException
-        // | connect | android-code: 133...) al usuario.
-        _error = tr('connectFailed');
-        _logLine('Error: $_error (detalle: $lastError)');
-        _intentionalDisconnect = true;
-        await _cleanupConnection();
-        _setState(NachimbongState.error);
-      }
+      await _connectAndHandshake(device);
+    } catch (e) {
+      _error = e.toString().replaceFirst('Exception: ', '');
+      _logLine('Error: $_error');
+      _intentionalDisconnect = true;
+      await _cleanupConnection();
+      _setState(NachimbongState.error);
     } finally {
       _connecting = false;
     }
@@ -466,33 +396,6 @@ class NachimbongBle extends ChangeNotifier {
   /// único y el mismo handshake que la conexión normal.
   Future<void> connectByMac(String mac) {
     return connect(BluetoothDevice.fromId(mac));
-  }
-
-  /// true si el fallo fue de la fase de conexión GATT (133,
-  /// timeout, desconexión inmediata): esos se reintentan solos.
-  /// Fallos de verificación de color o handshake no se repiten
-  /// sin que el usuario lo pida.
-  bool _isConnectPhaseError(Object e) {
-    final text = e.toString();
-    return text.contains('133') ||
-        text.contains('ANDROID_SPECIFIC_ERROR') ||
-        text.contains('timed out') ||
-        text.contains('disconnected');
-  }
-
-  /// Cierra cualquier GATT a medias y limpia su caché (Android):
-  /// conectar encima de una conexión fantasma es la causa típica
-  /// del android-code 133.
-  Future<void> _resetGatt(BluetoothDevice device) async {
-    try {
-      await device.disconnect();
-    } catch (_) {}
-    try {
-      await device.clearGattCache();
-      _logLine('Caché GATT limpiada.');
-    } catch (e) {
-      _logLine('No se pudo limpiar la caché GATT: $e');
-    }
   }
 
   /// Conexión GATT completa + handshake + encendido. Se usa tanto en
@@ -524,16 +427,6 @@ class NachimbongBle extends ChangeNotifier {
     // Sin pedir MTU grande: la app oficial nunca lo pide y el
     // firmware del V1 espera el MTU por defecto (23). Pasar
     // mtu: null evita la negociación a 512 de flutter_blue_plus.
-    // Si quedó una conexión GATT vieja a medias (sesión anterior,
-    // intento fallido), cerrarla antes de conectar: conectar encima
-    // es la causa típica del android-code 133.
-    if (device.isConnected) {
-      _logLine('Cerrando conexión GATT anterior antes de conectar...');
-      try {
-        await device.disconnect();
-      } catch (_) {}
-      await Future.delayed(const Duration(milliseconds: 500));
-    }
     await device.connect(timeout: const Duration(seconds: 15), mtu: null);
     _logLine('Conectado. Descubriendo servicios...');
 
@@ -542,29 +435,23 @@ class NachimbongBle extends ChangeNotifier {
 
     await _logBondState(device);
     final services = await device.discoverServices();
-    _gattMap = [];
     for (final s in services) {
-      _gattMap.add('Servicio ${s.uuid}');
+      _logLine('Servicio ${s.uuid}');
       for (final c in s.characteristics) {
         final p = c.properties;
-        _gattMap.add('  Caract. ${c.uuid} '
+        _logLine('  Caract. ${c.uuid} '
             'read=${p.read} write=${p.write} '
             'writeNoResp=${p.writeWithoutResponse} notify=${p.notify}');
       }
     }
-    // Mapa GATT guardado sin loguearlo línea por línea al conectar:
-    // cada _logLine reconstruye la UI y el registro tiene tope de
-    // 200 líneas. El mapa completo solo se loguea al tocar el
-    // botón de diagnóstico.
-    _logLine('Servicios descubiertos: ${services.length} '
-        '(mapa GATT guardado para el diagnóstico).');
 
     BluetoothService? targetService;
     for (final s in services) {
       if (s.uuid == serviceUuid) targetService = s;
     }
     if (targetService == null) {
-      throw Exception('No se encontró el servicio del lightstick. ¿Es un V1?');
+      throw Exception(
+          'No se encontró el servicio del lightstick. ¿Es un V1 prendido?');
     }
 
     _rxChar = null;
@@ -628,23 +515,7 @@ class NachimbongBle extends ChangeNotifier {
       // powerOn reaplica el último preset del usuario: tras una
       // caída el stick vuelve a blanco, y esto lo regresa solo a
       // su color sin que toque nada.
-      final acked = await powerOn();
-      if (!acked) {
-        // Primer A5 tras el handshake sin ACK: la sesión no quedó
-        // autorizada para color (en vivo, 14 dic 2026, confirmar
-        // un PIN recordado con el stick en PIN 0 0 daba
-        // resultado=1 pero el A5 quedaba SIN ACK y la conexión se
-        // caía a los ~7 s en bucle). No declarar éxito ni repetir
-        // con el mismo PIN: invalidarlo y forzar verificación de
-        // color completa en el siguiente intento.
-        _logLine('Primer A5 tras el handshake SIN ACK: la sesión no '
-            'quedó autorizada. Se conserva el PIN recordado; el '
-            'siguiente intento pedirá verificación de color.');
-        _forceColorVerification = true;
-        throw Exception('El lightstick no aceptó el primer color '
-            'tras el handshake. Se invalidó el PIN recordado; '
-            'reconecta para hacer la verificación de color.');
-      }
+      await powerOn();
       if (_reconnecting) {
         _logLine('Estado restaurado: preset $_lastPreset '
             '(${presets[_lastPreset].name}) reaplicado tras reconectar.');
@@ -653,8 +524,8 @@ class NachimbongBle extends ChangeNotifier {
     // Batería por el servicio estándar 180f/2a19 (lectura +
     // notificaciones). Sin tramas B2: nunca respondieron en vivo.
     await _initBattery();
+    await _runVariantExperiment();
 
-    _resetHint = null;
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
     _startKeepAlive();
@@ -692,7 +563,7 @@ class NachimbongBle extends ChangeNotifier {
   /// caídas.) En vivo el stick se desconecta solo ~11-12 s tras
   /// entrar a controles; reaplicar el preset cada 4 s mantiene
   /// actividad de control muy por debajo de ese plazo. Aplica con
-  /// LED encendido en preset/rueda/show (todo pasa por A5 variante 01);
+  /// LED encendido en preset/rueda/show (todo pasa por A5 02);
   /// apagado no se toca nada y con el motor de efectos activo
   /// tampoco (él ya manda la actividad que lo mantiene vivo).
   void _startKeepAlive() {
@@ -701,17 +572,13 @@ class NachimbongBle extends ChangeNotifier {
         Timer.periodic(const Duration(seconds: 4), (_) async {
       if (_state != NachimbongState.connected) return;
       if (!_ledOn || !_fixedPresetMode || _showActive) return;
+      final preset = _currentPresetSent ?? _lastPreset;
       try {
         // Sin log por latido: solo se registra si falla, para no
         // llenar el registro (tope 200 líneas) de heartbeats.
-        // El latido reaplica el preset con variante 02, la única
-        // vía que prende/cambia color en vivo. El A9 directo se
-        // probó el 14 dic 2026 y dejó el LED sin responder a
-        // colores posteriores: fuera del camino normal.
-        final acked = await _sendPresetFrame(_lastPreset,
-            variant: 0x02, quiet: true, heartbeat: true);
+        final acked = await _sendPresetFrame(preset, quiet: true);
         if (!acked) {
-          _logLine('Heartbeat: preset SIN ACK; '
+          _logLine('Heartbeat: preset $preset SIN ACK; '
               'la conexión puede estar cayéndose.');
         }
       } catch (e) {
@@ -744,9 +611,7 @@ class NachimbongBle extends ChangeNotifier {
     final device = _device;
     if (device == null) return;
     _reconnecting = true;
-    _reconnectExhausted = false;
-    _reconnectAttempt = 0;
-    notifyListeners();
+    _reconnectExhausted = false; // ADAPTER: estado UI
     _stopKeepAlive();
     const waits = [
       Duration(seconds: 1),
@@ -757,9 +622,8 @@ class NachimbongBle extends ChangeNotifier {
       Duration(seconds: 30),
     ];
     for (var attempt = 1; attempt <= waits.length; attempt++) {
+      _reconnectAttempt = attempt; // ADAPTER: estado UI
       if (_intentionalDisconnect) break;
-      _reconnectAttempt = attempt;
-      notifyListeners();
       _logLine('Desconexión detectada. Reintentando conexión en '
           '${waits[attempt - 1].inSeconds} s '
           '(intento $attempt de ${waits.length})...');
@@ -788,28 +652,22 @@ class NachimbongBle extends ChangeNotifier {
         _txChar = null;
         await _connectAndHandshake(device);
         _reconnecting = false;
-        _reconnectAttempt = 0;
-        _reconnectExhausted = false;
+        _reconnectAttempt = 0; // ADAPTER: estado UI
         _logLine('Reconexión exitosa.');
-        notifyListeners();
         return;
       } catch (e) {
         _logLine('Intento $attempt de reconexión falló: '
             '${e.toString().replaceFirst('Exception: ', '')}');
-        // Cerrar cualquier GATT a medias y limpiar su caché
-        // antes del siguiente intento, para que no queme el
-        // intento con error 133.
-        await _resetGatt(device);
       }
     }
     _reconnecting = false;
+    _reconnectAttempt = 0; // ADAPTER: estado UI
     if (!_intentionalDisconnect) {
-      // Tope alcanzado: parar aquí. La UI muestra el aviso de
-      // reinicio (quitar baterías) y botón de reintento manual.
-      _reconnectExhausted = true;
-      _error = tr('stuckRedHint');
-      _logLine('Reconexión agotada tras ${waits.length} intentos; '
-          'se espera reintento manual.');
+      _reconnectExhausted = true; // ADAPTER: estado UI
+      _error = 'Se perdió la conexión y no se pudo reconectar. '
+          'Revisa que el interruptor físico del lightstick esté '
+          'prendido y que las baterías tengan carga, acércalo y '
+          'búscalo de nuevo.';
       _logLine('Error: $_error');
       await _cleanupConnection();
       _setState(NachimbongState.error);
@@ -932,7 +790,6 @@ class NachimbongBle extends ChangeNotifier {
     final b7 = await _requestB7();
     final pin1 = b7.length > 10 ? b7[10] : 0;
     final pin2 = b7.length > 11 ? b7[11] : 0;
-    _logLine('Handshake B7: respuesta ${_hex(b7)}');
     _logLine('PIN guardado en el lightstick: $pin1 $pin2');
 
     // La verificación forzada se consume aquí: corre la de color
@@ -943,106 +800,48 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('Verificación de color forzada: se ignora el PIN guardado.');
     }
 
-    // Condición exacta de la app oficial (ConnectActivity, casos
-    // B7): PIN guardado en la app vs PIN que reporta el stick.
-    // - Ambos 0 0 (case1): verificación de color + registro.
-    // - Iguales y no-cero (case2): confirmar directo (Lv4).
-    // - Stick 0 0 y app con PIN (case3): la oficial borra el PIN
-    //   de la app y va a verificación de color (Lv2). Confirmar
-    //   ese PIN viejo NO autoriza la sesión: en vivo (14 dic
-    //   2026) el AD paso 2 daba resultado=1 pero el primer A5
-    //   quedaba SIN ACK y la conexión se caía en bucle.
-    // - Stick con PIN y app sin PIN o distinto (case4/case5): la
-    //   oficial falla; aquí se hace verificación completa para
-    //   re-registrar en vez de dejar al usuario atorado.
-    final stored = await _storedPinForCurrentDevice();
-    final stickHasPin = pin1 != 0 || pin2 != 0;
-    if (!forceVerification &&
-        stickHasPin &&
-        stored != null &&
-        stored.$1 == pin1 &&
-        stored.$2 == pin2) {
+    if (!forceVerification && (pin1 != 0 || pin2 != 0)) {
+      // Ya tiene PIN: confirmar directo con el PIN leído del B7.
       await Future.delayed(const Duration(seconds: 1));
-      _logLine('→ AD: confirmar PIN guardado (coincide con el stick)');
+      _logLine('→ AD: confirmar PIN guardado');
       await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
       _logLine('Handshake AD completo.');
       await _rememberPin(pin1, pin2);
       return;
     }
-    if (!stickHasPin && stored != null) {
-      _logLine('El stick reporta PIN 0 0 pero la app recordaba '
-          '${stored.$1} ${stored.$2}: se conserva el PIN '
-          'recordado (la verificación re-registra el mismo) y '
-          'se hace verificación de color (caso oficial).');
-    } else if (stickHasPin && !forceVerification) {
-      _logLine(stored == null
-          ? 'El stick tiene PIN pero la app no lo conoce: '
-              'verificación de color y registro nuevo.'
-          : 'El PIN del stick no coincide con el recordado: '
-              'verificación de color y registro nuevo.');
+
+    if (!forceVerification) {
+      // El B7 leyó PIN 00 00: en vivo el stick no conserva el PIN
+      // entre desconexiones y pedía colores en cada conexión. Si
+      // este MAC ya tiene PIN recordado en la app, confirmar con
+      // ese PIN primero; solo si el stick lo rechaza o no responde
+      // se cae a la verificación de color.
+      final stored = await _storedPinForCurrentDevice();
+      if (stored != null) {
+        _logLine('PIN recordado para este lightstick: '
+            '${stored.$1} ${stored.$2}. Confirmando sin colores...');
+        try {
+          await Future.delayed(const Duration(seconds: 1));
+          _logLine('→ AD: confirmar PIN recordado');
+          await _sendAdAndWaitPaso(
+            [0xFF, 0xAD, 0x03, 0x02, stored.$1, stored.$2, 0xFF],
+            2,
+            timeout: const Duration(seconds: 5),
+          );
+          _logLine('Handshake AD completo con PIN recordado, '
+              'sin verificación de color.');
+          await _rememberPin(stored.$1, stored.$2);
+          return;
+        } catch (e) {
+          _logLine('El PIN recordado no sirvió '
+              '(${e.toString().replaceFirst('Exception: ', '')}). '
+              'Paso a verificación de color.');
+        }
+      }
     }
 
-    // Verificación de color + registro AD, como la app oficial:
-    // un solo color preview y 4 opciones en pantalla para elegir.
-    // Robustez (14 dic 2026): los previews cálidos (rojo 1,
-    // ámbar 3) quedaron SIN ACK y tumbaron la conexión, mientras
-    // los fríos (azul 20, verde 10) sí respondieron. Por eso los
-    // candidatos van fríos primero y, si un preview no recibe
-    // ACK, se reintenta con el siguiente color en vez de cancelar
-    // la verificación al primer fallo.
-    final cold = colorChoices
-        .where((c) => c.preset == 20 || c.preset == 10)
-        .toList()
-      ..shuffle();
-    final warm = colorChoices
-        .where((c) => c.preset == 1 || c.preset == 3)
-        .toList()
-      ..shuffle();
-    final candidates = [...cold, ...warm];
-    _verificationOptions = [];
-    _colorCompleter = Completer<int>();
-    _setState(NachimbongState.verifyingColor);
-    _logLine('Verificación de color: el lightstick va a prender de un '
-        'color, toca ese color en pantalla.');
-    ColorChoice? target;
-    for (var i = 0; i < candidates.length; i++) {
-      final candidate = candidates[i];
-      if (_colorCompleter!.isCompleted) break;
-      _logLine('Verificación: intento ${i + 1} de '
-          '${candidates.length}, preview preset ${candidate.preset} '
-          '(${candidate.name})...');
-      bool acked;
-      try {
-        // Preview de verificación: variante 02, como la oficial.
-        acked = await _sendPresetFrame(candidate.preset, variant: 0x02);
-      } catch (e) {
-        acked = false;
-        _logLine('Verificación: preview preset ${candidate.preset} '
-            'falló ($e).');
-      }
-      if (acked) {
-        target = candidate;
-        _logLine('Verificación: preview preset ${candidate.preset} '
-            '(${candidate.name}) con ACK; ese color se muestra en '
-            'pantalla para elegir.');
-        break;
-      }
-      _logLine('Verificación: preview preset ${candidate.preset} '
-          '(${candidate.name}) SIN ACK; '
-          '${i + 1 < candidates.length ? 'reintentando con otro color...' : 'sin más colores por probar.'}');
-      if (_device == null) {
-        _logLine('Verificación: la conexión se perdió durante el '
-            'preview; no se puede reintentar en esta sesión.');
-        break;
-      }
-    }
-    if (target == null) {
-      _colorCompleter = null;
-      _verificationOptions = [];
-      throw Exception('Verificación de color sin respuesta: ningún '
-          'preview recibió ACK. Acerca el lightstick, revisa sus '
-          'baterías e inténtalo de nuevo.');
-    }
+    // Sin PIN: verificación de color, como la app oficial.
+    final target = colorChoices[Random().nextInt(colorChoices.length)];
     _lastPreset = target.preset;
     _lastRgb = [
       (target.argb >> 16) & 0xFF,
@@ -1050,7 +849,11 @@ class NachimbongBle extends ChangeNotifier {
       target.argb & 0xFF,
     ];
     _verificationOptions = List.of(colorChoices);
-    notifyListeners();
+    _colorCompleter = Completer<int>();
+    _setState(NachimbongState.verifyingColor);
+    _logLine('Verificación de color: el lightstick va a prender de un '
+        'color, toca ese color en pantalla.');
+    await _sendPresetFrame(target.preset, queueExperiment: false);
 
     final chosen = await _colorCompleter!.future.timeout(
       const Duration(seconds: 120),
@@ -1068,7 +871,8 @@ class NachimbongBle extends ChangeNotifier {
       throw Exception('Verificación de color cancelada o sin respuesta.');
     }
     if (chosen != target.preset) {
-      throw Exception('Color incorrecto. Inténtalo de nuevo.');
+      throw Exception(
+          'Color incorrecto. Prende el lightstick e inténtalo de nuevo.');
     }
 
     _setState(NachimbongState.handshaking);
@@ -1135,7 +939,7 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('Sin respuesta al B7.');
     }
     throw Exception('El lightstick no respondió. Acércalo, revisa que '
-        'tenga baterías y que no esté vinculado en los ajustes de '
+        'esté prendido y que no esté vinculado en los ajustes de '
         'Bluetooth de Android.');
   }
 
@@ -1150,7 +954,6 @@ class NachimbongBle extends ChangeNotifier {
       {Duration timeout = const Duration(seconds: 10)}) async {
     _bufferedAdFrame = null;
     _adCompleter = Completer<List<int>>();
-    _logLine('Handshake AD: enviando paso $paso, trama ${_hex(frame)}');
     try {
       await _write(frame);
     } catch (_) {
@@ -1183,7 +986,7 @@ class NachimbongBle extends ChangeNotifier {
         final remaining = deadline.difference(DateTime.now());
         if (remaining <= Duration.zero) {
           throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
-              'con el lightstick cerca.');
+              'con el lightstick cerca y prendido.');
         }
         // Reusar la espera armada antes de escribir; solo crear una
         // nueva al seguir esperando tras una respuesta de otro paso.
@@ -1195,18 +998,14 @@ class NachimbongBle extends ChangeNotifier {
         _adCompleter = null;
         if (frame.isEmpty) {
           throw Exception('El handshake tardó demasiado. Inténtalo de nuevo '
-              'con el lightstick cerca.');
+              'con el lightstick cerca y prendido.');
         }
       }
       final resultado = frame.length > 3 ? frame[3] : 0;
       final framePaso = frame.length > 4 ? frame[4] : 0;
-      _logLine('Handshake AD: respuesta ${_hex(frame)} '
-          '(resultado=$resultado, paso=$framePaso, '
-          'pin=${frame.length > 5 ? frame[5] : '-'} '
-          '${frame.length > 6 ? frame[6] : '-'})');
       if (resultado != 1) {
         throw Exception('El lightstick rechazó el emparejamiento '
-            '(resultado $resultado). Quítale las baterías y vuelve a ponérselas para reiniciarlo e inténtalo '
+            '(resultado $resultado). Apágalo, préndelo e inténtalo '
             'de nuevo.');
       }
       if (framePaso == paso) return frame;
@@ -1224,53 +1023,31 @@ class NachimbongBle extends ChangeNotifier {
     }
   }
 
-  /// Efecto nativo A4 (1 Party, 2 Therapy, 4 Candle,
-  /// 5 Two Color, 6 Rainbow), tal como la app oficial:
-  /// doParty/doTherapy/... mandan SOLO la trama A4 con la
-  /// conexión viva, sin encender antes ni desconectar
-  /// después (MainActivity descompilado). Nuestra versión
-  /// anterior encendía con preset variante 02, esperaba y
-  /// desconectaba: en vivo el efecto nunca cargaba y solo
-  /// se perdía la conexión. Además el heartbeat de preset
-  /// podía pisar el A4 antes de soltar. Ahora: se apaga el
-  /// heartbeat, se manda el A4 solo y la sesión sigue
-  /// viva; elegir un color después regresa al control
-  /// normal. Experimental: en este stick el A4 puede no
-  /// cargar el efecto, y así se dice en la UI.
+  /// Modo nativo autónomo A4: manda el efecto de fábrica
+  /// (1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow) y
+  /// desconecta a propósito, dejando el efecto corriendo en el
+  /// firmware del lightstick sin depender de la conexión.
+  /// Experimental: en pruebas anteriores las A4 envenenaron la
+  /// sesión (el stick dejó de responder a comandos siguientes),
+  /// pero aquí ya no se manda nada después, que es justo el uso
+  /// que falta probar. No dispara auto-reconexión.
   Future<void> startAutonomousMode(int mode, String name) async {
     if (_state != NachimbongState.connected) {
       throw StateError('No conectado al lightstick.');
     }
-    _logLine('→ Efecto nativo A4 (experimental): $name '
-        '(FF A4 01 $mode FF), secuencia oficial sin '
-        'desconectar. Heartbeat apagado para no pisarlo.');
-    _fixedPresetMode = false;
+    _logLine('→ Modo autónomo A4: $name (FF A4 01 $mode FF). '
+        'Desconectando a propósito; el efecto queda corriendo '
+        'en el lightstick.');
+    await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
+    // Darle un respiro para que arranque el efecto antes de soltar.
+    await Future.delayed(const Duration(milliseconds: 800));
+    _intentionalDisconnect = true;
+    _reconnecting = false;
     _stopKeepAlive();
-    await waitForWriteQueueIdle();
-    _a4Waiter = Completer<List<int>>();
-    final acked = await _write([0xFF, 0xA4, 0x01, mode & 0xFF, 0xFF]);
-    final rx = await _a4Waiter!.future.timeout(
-      const Duration(seconds: 2),
-      onTimeout: () => <int>[],
-    );
-    _a4Waiter = null;
-    _logLine(rx.isEmpty
-        ? 'Efecto nativo: sin RX A4 en 2 s (la oficial tampoco '
-            'espera respuesta: doParty/doTherapy/doCandle/'
-            'doTwoColor/doRainbow mandan solo FF A4 01 <modo> FF, '
-            'sin precursor).'
-        : 'Efecto nativo: RX A4 ${_hex(rx)}.');
-    if (!acked) {
-      _logLine('Efecto nativo: el A4 quedó SIN ACK; la '
-          'sesión sigue viva, elige un color para seguir.');
-      throw Exception('El lightstick no confirmó el efecto '
-          'nativo; sigues conectado.');
-    }
-    _ledOn = true;
-    _logLine('Efecto nativo: A4 confirmado (ACK). Sigues '
-        'conectado; si el efecto no se ve en el lightstick, '
-        'este firmware no lo carga y no es la conexión.');
-    notifyListeners();
+    await _cleanupConnection();
+    _setState(NachimbongState.disconnected);
+    _logLine('Desconectado a propósito (modo autónomo $name). '
+        'Sin auto-reconexión.');
   }
 
   Future<void> disconnect() async {
@@ -1306,8 +1083,6 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> _cleanupConnection() async {
     _stopKeepAlive();
     _cancelPendingRgb();
-    // Tramas de la sesión anterior no deben salir en la
-    // siguiente conexión.
     _bufferedAdFrame = null;
     _failPending();
     await _rxNotifySub?.cancel();
@@ -1327,7 +1102,6 @@ class NachimbongBle extends ChangeNotifier {
     _txChar = null;
     _batteryLevel = null;
     _currentPresetSent = null;
-    _ledLit = false;
     _verificationOptions = [];
   }
 
@@ -1352,21 +1126,6 @@ class NachimbongBle extends ChangeNotifier {
         // _waitAdPaso la consuma en vez de perderla.
         _bufferedAdFrame = data;
       }
-    } else if (opcode == 0xC3 ||
-        opcode == 0xC6 ||
-        opcode == 0xC8 ||
-        opcode == 0xCA) {
-      final waiter = _diagWaiters.remove(opcode);
-      if (waiter != null && !waiter.isCompleted) waiter.complete(data);
-      final payload = data.length > 3 ? data.sublist(3) : <int>[];
-      final allZero = payload.every((b) => b == 0);
-      _logLine('Diagnóstico RX '
-          '${opcode.toRadixString(16).toUpperCase()}: '
-          '${_hex(data)} (${allZero ? 'payload en ceros, sin datos '
-              'de concierto' : 'payload con datos'})');
-    } else if (opcode == 0xA4) {
-      final waiter = _a4Waiter;
-      if (waiter != null && !waiter.isCompleted) waiter.complete(data);
     } else if (opcode == 0xB4) {
       _logLine('Versión firmware: $data');
       final completer = _b4Completer;
@@ -1383,115 +1142,50 @@ class NachimbongBle extends ChangeNotifier {
   /// El preset 0 de la app oficial es blanco total, por eso aquí se
   /// usa el último color en vez del 0: encender nunca debe dejar el
   /// stick en blanco salvo que el usuario haya elegido blanco.
-  Future<bool> powerOn({int? preset}) async {
-    var p = preset ?? _lastPreset;
-    if (p == 0) p = 20; // blanco bloquea en vivo; azul es estable
+  Future<void> powerOn({int? preset}) async {
+    final p = preset ?? _lastPreset;
     _lastPreset = p;
     _cancelPendingRgb();
-    // Solo A5, sin A3 ni A9 después. Último byte del A5: la app
-    // oficial usa 01 en doLedOn/doColor (color fijo) y 02 solo en
-    // el preview de verificación. Probado en vivo el 14 dic 2026:
-    // con variante 02 el color real depende solo de preset % 4
-    // (0 azul, 1 rojo, 2 verde, 3 naranja), por eso la rueda y
-    // los presets salían opuestos. Color fijo va con variante 01.
+    // Solo A5, sin A3 ni A9 después. OJO con el último byte del
+    // A5: la app oficial usa 01 en doLedOn/doColor y 02 solo en el
+    // preview de verificación, pero en vivo la variante 01 NUNCA
+    // prendió un color y la 02 sí (azul de verificación, con RX
+    // FF A5 03 01 02 ...). Este firmware responde a la 02: se usa
+    // esa para preset y encendido.
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = p;
-    // Vía de color (probado 14 dic 2026): la variante 01 sola no
-    // enciende y tras el 02 no recolorea (queda preset % 4). La
-    // oficial usa A5 variante 01 en su slider y reserva el A9
-    // RGB directo (doRGB) para control remoto de concierto. Aquí
-    // el 02 solo prende el LED y el color exacto va por A9.
-    if (preset != null) {
-      final argb = presets[p].argb;
-      _lastRgb = [(argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF];
-    }
-    _ledLit = true;
-    _logLine('→ Encender LED (preset $p: A5 variante 02)');
-    return _sendPresetFrame(p, variant: 0x02);
+    _logLine('→ Encender LED (preset $p, variante 02)');
+    await _sendPresetFrame(p);
   }
 
-  /// Apaga el LED con la trama oficial FF A2 00 FF
-  /// (requestLedOff de ConnectActivity), la que sí apaga en
-  /// vivo. La FF A2 FF anterior no apagaba: el botón de
-  /// apagado parecía no hacer nada (14 dic 2026). El
-  /// heartbeat se calla solo porque _ledOn queda en false;
-  /// el timer sigue vivo para cuando se vuelva a encender.
-  Future<bool> powerOff() async {
+  /// Apaga el LED.
+  Future<void> powerOff() async {
     _ledOn = false;
-    _ledLit = false;
     _fixedPresetMode = false;
     _currentPresetSent = null;
     _cancelPendingRgb();
-    _logLine('→ Apagar LED (FF A2 00 FF)');
-    final acked = await _write([0xFF, 0xA2, 0x00, 0xFF]);
-    _logLine(acked
-        ? 'Apagado confirmado (ACK).'
-        : 'Apagado SIN ACK: puede seguir encendido.');
-    return acked;
-  }
-
-  /// Preset para el motor de shows: encola la trama A5 variante
-  /// 02 y regresa de inmediato, sin esperar el ACK de GATT. En
-  /// vivo (14 dic 2026) Flash/Respiración/Candle se quedaban
-  /// fijos: el motor esperaba cada escritura (hasta 2 s sin ACK
-  /// en presets cálidos) y su timer se congelaba con la guarda
-  /// anti-solape, así que el toggle encendido/apagado nunca
-  /// avanzaba a tiempo. La cola de escrituras ya serializa.
-  void showPreset(int preset) {
-    _cancelPendingRgb();
-    _ledOn = true;
-    _fixedPresetMode = true;
-    _currentPresetSent = preset;
-    _lastPreset = preset;
-    _ledLit = true;
-    _logLine('Show → preset $preset (${presets[preset].name}) '
-        'vía A5 variante 02');
-    _sendPresetFrame(preset, variant: 0x02, quiet: true, coalesce: true)
-        .catchError((Object e) {
-      _logLine('Show: escritura de preset falló: $e');
-      return false;
-    });
-  }
-
-  /// Apagado para el parpadeo de los shows (Flash, Respiración,
-  /// Candle): trama FF A2 00 FF, la misma requestLedOff de la
-  /// app oficial en ConnectActivity, que en vivo sí apagó el
-  /// LED tras la verificación. La FF A2 FF de doLedOff no
-  /// apagaba en el parpadeo: el color se quedaba fijo. Regresa
-  /// de inmediato, sin esperar ACK, igual que showPreset.
-  void showLedOff() {
-    _cancelPendingRgb();
-    _ledLit = false;
-    _currentPresetSent = null;
-    _logLine('Show → apagar LED (FF A2 00 FF)');
-    _write([0xFF, 0xA2, 0x00, 0xFF]).catchError((Object e) {
-      _logLine('Show: apagado falló: $e');
-      return false;
-    });
+    _logLine('→ Apagar LED');
+    await _write([0xFF, 0xA2, 0xFF]);
   }
 
   /// Color pedido por la rueda o un show (0-255 por canal).
   ///
-  /// Vía principal: A9 RGB directo con el color exacto (doRGB de
-  /// la oficial), tras prender el LED con A5 variante 02 una vez
-  /// por encendido. Antes el A9 se probó sin el LED prendido por
-  /// el 02 y no tuvo efecto; esta es la combinación por probar.
-  /// Coalescencia: máximo 4 tramas por segundo, solo el color
-  /// más reciente, para no inundar el enlace.
+  /// El RGB directo A9 nunca tuvo efecto en este firmware (ni RX ni
+  /// cambio de color, con o sin A3 después), así que el color se
+  /// mapea al preset A5 más cercano de la tabla real y se manda la
+  /// variante 02, la única probada en vivo. Solo sale trama cuando
+  /// el preset más cercano cambia, máximo 4 por segundo con
+  /// coalescencia: arrastrar la rueda o correr un show ya no
+  /// inunda el enlace.
   Future<void> setRgb(int r, int g, int b) {
-    // Restaurado de la versión estable 10/10 (d4a6fe9): mapear
-    // al preset más cercano de la tabla completa de 28, no a
-    // los 4 colores reales. El mapeo a realColors concentraba
-    // todo en presets 1/3/10/20 (naranja salía como preset 3
-    // ámbar en vez del preset 2 de la estable) y coincidió con
-    // bloqueos en naranja/rojo fijo y en shows (14 dic 2026).
     _ledOn = true;
     _fixedPresetMode = true;
     _lastRgb = [r & 0xFF, g & 0xFF, b & 0xFF];
     final preset = nearestPreset(r, g, b);
     _lastPreset = preset;
-    if (_ledLit && preset == _currentPresetSent && _pendingColor == null) {
+    if (preset == _currentPresetSent && _pendingColor == null) {
+      // El stick ya está en ese preset: nada que mandar.
       return Future<void>.value();
     }
     _pendingColor = (preset: preset, r: r & 0xFF, g: g & 0xFF, b: b & 0xFF);
@@ -1503,10 +1197,9 @@ class NachimbongBle extends ChangeNotifier {
   /// Preset de la tabla real más cercano a un RGB, por distancia
   /// ponderada (el ojo pesa más el verde que el rojo y el azul).
   static int nearestPreset(int r, int g, int b) {
-    var best = 10;
+    var best = 0;
     var bestDistance = double.infinity;
     for (final preset in presets) {
-      if (preset.preset == 0) continue; // blanco bloquea en vivo
       final dr = r - ((preset.argb >> 16) & 0xFF);
       final dg = g - ((preset.argb >> 8) & 0xFF);
       final db = b - (preset.argb & 0xFF);
@@ -1530,22 +1223,21 @@ class NachimbongBle extends ChangeNotifier {
       final completer = _pendingColorCompleter;
       _pendingColor = null;
       _pendingColorCompleter = null;
-      if (pending == null) {
+      if (pending == null || pending.preset == _currentPresetSent) {
         completer?.complete();
         return;
       }
       _lastColorSentAt = DateTime.now();
       _currentPresetSent = pending.preset;
       _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
-          '→ preset ${pending.preset} vía A5 variante 02');
+          '→ preset ${pending.preset} '
+          '(${presets[pending.preset].name}, variante 02)');
       // No esperar a que la escritura termine para liberar a la
       // rueda/el show: en vivo una escritura sin ack de GATT
       // atoraba la cola segundos y los TX salían tarde en ráfaga.
       // La trama queda encolada en serie y el completer se libera
       // ya; un fallo de escritura solo se registra.
-      _sendPresetFrame(pending.preset,
-              variant: 0x02, quiet: true, coalesce: true)
-          .catchError((Object e) {
+      _sendPresetFrame(pending.preset).catchError((Object e) {
         _logLine('Escritura de color falló: $e');
         return false;
       });
@@ -1569,11 +1261,6 @@ class NachimbongBle extends ChangeNotifier {
   /// Color preset del slider (índice 0-27). [rgb] es el color
   /// aproximado en pantalla, para reaplicarlo al encender.
   Future<void> setPreset(int index, {List<int>? rgb}) async {
-    if (index == 0) {
-      _logLine('Blanco (preset 0) no disponible: en vivo '
-          'bloquea el lightstick.');
-      return;
-    }
     _cancelPendingRgb();
     _lastPreset = index;
     if (rgb != null && rgb.length == 3) {
@@ -1582,61 +1269,47 @@ class NachimbongBle extends ChangeNotifier {
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = index;
-    if (rgb == null) {
-      final argb = presets[index].argb;
-      _lastRgb = [(argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF];
-    }
-    _ledLit = true;
-    _logLine('→ Color preset $index (${presets[index].name}) vía A5 '
-        'variante 02');
-    await _sendPresetFrame(index, variant: 0x02, coalesce: true);
+    // Variante 02: la única que ha prendido color en vivo (ver
+    // powerOn). La oficial usa 01 en doColor; aquí no funcionó.
+    _logLine('→ Color preset $index (variante 02)');
+    await _sendPresetFrame(index);
   }
 
-  /// Brillo 0-10, experimental: manda solo el A3 oficial
-  /// (FF A3 01 nivel FF). En vivo el firmware parece ignorarlo
-  /// y el brillo por software vía A9 se quitó el 14 dic 2026
-  /// porque el A9 dejó el LED sin responder a colores.
+  /// Brillo 0-10 elegido en la UI. NO manda trama: el A3 nunca
+  /// tuvo RX ni efecto visible en este lightstick y es sospechoso
+  /// de las caídas tras entrar a controles. Solo se recuerda el
+  /// nivel por si aparece un comando de brillo confirmado.
   Future<void> setBrightness(int level) async {
     _lastBrightness = level.clamp(0, 10);
-    // Sin A3: en vivo el firmware lo ignora y las tramas A3
-    // intercaladas precedieron caídas (14 dic 2026).
-    _logLine('Brillo $_lastBrightness: no se manda A3.');
+    _logLine('Brillo $_lastBrightness: no confirmado en este '
+        'lightstick, no se manda A3.');
   }
 
-  /// Diagnóstico de solo lectura del controlData de asiento
-  /// (concierto): pide C3 (asiento), C6, C8 y CA (interactive
-  /// data) con las tramas exactas de la app oficial
-  /// (PlaceResultActivity: FF C3 00 FF, FF C6 00 FF,
-  /// FF C8 00 FF, FF CA 00 FF). No escribe ningún dato: solo
-  /// lee, para saber si el stick guarda datos de concierto o
-  /// ceros. Las respuestas RX quedan completas en el registro.
+  /// ADAPTER (diagnóstico de solo lectura, separado del camino
+  /// de envío estable): consultas de concierto C3/C6/C8/CA de
+  /// la app oficial (PlaceResultActivity). No escribe datos de
+  /// asiento (C5/C7/C9 nunca se mandan). Escucha RX con una
+  /// suscripción temporal propia; no toca el handshake ni la
+  /// cola estable más allá de encolar estas 4 lecturas con el
+  /// _write estable.
   Future<List<({String code, bool responded, String detail})>>
       runSeatDiagnostic() async {
-    if (_state != NachimbongState.connected) {
+    if (_state != NachimbongState.connected || _rxChar == null) {
       throw StateError('No conectado al lightstick.');
     }
-    _logLine('Diagnóstico: mapa GATT completo '
-        '(${_gattMap.length} líneas):');
-    for (final line in _gattMap) {
-      _logLine(line);
-    }
-    final hasNordicUart =
-        _gattMap.any((l) => l.toLowerCase().contains('6e400001'));
-    _logLine(hasNordicUart
-        ? 'Diagnóstico: SÍ hay servicio Nordic UART 6E400001.'
-        : 'Diagnóstico: no hay servicio Nordic UART 6E400001 '
-            '(tipo Candybong) en este lightstick.');
-    // Solo lecturas documentadas en la app oficial descompilada
-    // (PlaceResultActivity: FF C3 00 FF, FF C6 00 FF,
-    // FF C8 00 FF, FF CA 00 FF). C5/C7/C9 son ESCRITURAS de
-    // datos de control de concierto: no se prueban, podrían
-    // dejar el stick en un estado de concierto.
     _logLine('=== CONCERT PROBE START (solo lectura C3/C6/C8/CA) ===');
     final results = <({String code, bool responded, String detail})>[];
     for (final opcode in [0xC3, 0xC6, 0xC8, 0xCA]) {
       final code = opcode.toRadixString(16).toUpperCase();
       final waiter = Completer<List<int>>();
-      _diagWaiters[opcode] = waiter;
+      final sub = _rxChar!.onValueReceived.listen((data) {
+        if (data.length >= 2 &&
+            data[0] == 0xFF &&
+            data[1] == opcode &&
+            !waiter.isCompleted) {
+          waiter.complete(List<int>.of(data));
+        }
+      });
       _logLine('Diagnóstico → TX FF $code 00 FF');
       final acked = await _write([0xFF, opcode, 0x00, 0xFF]);
       _logLine('Diagnóstico $code: escritura '
@@ -1645,7 +1318,7 @@ class NachimbongBle extends ChangeNotifier {
         const Duration(seconds: 2),
         onTimeout: () => <int>[],
       );
-      _diagWaiters.remove(opcode);
+      await sub.cancel();
       if (frame.isEmpty) {
         _logLine('CONCERT PROBE $code RX: SIN RESPUESTA (timeout 2 s).');
         results.add((code: code, responded: false, detail: 'timeout'));
@@ -1674,47 +1347,20 @@ class NachimbongBle extends ChangeNotifier {
 
   // ---------------- Utilidades ----------------
 
-  /// Encola la trama con prioridad. El ACK de GATT es solo
-  /// diagnóstico: si no llega en 2 s se reporta SIN ACK a quien
-  /// llamó, pero la cola NO sigue hasta que la escritura real
-  /// termina o falla. Antes el timeout abandonaba el future y
-  /// la siguiente escritura entraba con el GATT ocupado
-  /// (ERROR_GATT_WRITE_REQUEST_BUSY 201 en vivo, 14 dic 2026),
-  /// y el heartbeat encolado pisaba el color que el usuario
-  /// acababa de pedir: azul -> rojo quedaba SIN ACK y la
-  /// conexión moría. Ahora: usuario primero, heartbeat
-  /// descartable, y colores A5 en cola se coalescen al último.
-  /// Espera a que la cola de escrituras quede vacía y sin
-  /// trama en vuelo (cambio de efecto, A4): nada se solapa.
-  Future<void> waitForWriteQueueIdle() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 4));
-    while (_pendingWrites > 0 && DateTime.now().isBefore(deadline)) {
-      await Future.delayed(const Duration(milliseconds: 50));
-    }
-    _logLine('Cola BLE drenada: sin tramas en vuelo.');
-  }
-
-  /// Cola FIFO simple, como la versión estable 10/10
-  /// (d4a6fe9): todas las tramas en serie con pausa de 100 ms,
-  /// timeout de 2 s y la cola sigue aunque una escritura se
-  /// cuelgue. Sin prioridad, sin coalescencia de cola y sin
-  /// silencio tras cálidos: esa complejidad posterior coincidió
-  /// con las caídas al ciclar rojo/naranja (14 dic 2026).
-  Future<bool> _write(List<int> bytes,
-      {bool heartbeat = false, bool coalesceColor = false, int? preset}) {
-    if (heartbeat && _pendingWrites > 0) {
-      return Future<bool>.value(true);
-    }
-    _pendingWrites++;
+  /// Encola la trama: todas las escrituras salen en serie con una
+  /// pausa de 100 ms entre cada una, nunca en paralelo. La pausa
+  /// era de 40 ms; se subió porque las caídas llegaban segundos
+  /// después de ráfagas de comandos.
+  /// true si la escritura recibió ACK de GATT; false si quedó
+  /// SIN ACK (timeout de 2 s).
+  Future<bool> _write(List<int> bytes) {
     final task = _writeChain.then((_) async {
-      try {
-        final acked = await _writeNow(bytes);
-        await Future.delayed(const Duration(milliseconds: 100));
-        return acked;
-      } finally {
-        _pendingWrites--;
-      }
+      final acked = await _writeNow(bytes);
+      await Future.delayed(const Duration(milliseconds: 100));
+      return acked;
     });
+    // La cadena sigue aunque esta escritura falle; el error sí llega
+    // a quien llamó a _write.
     _writeChain = task.then<void>((_) {}, onError: (_) {});
     return task;
   }
@@ -1722,6 +1368,15 @@ class NachimbongBle extends ChangeNotifier {
   Future<bool> _writeNow(List<int> bytes) async {
     if (_rxChar == null) throw StateError('No conectado al lightstick.');
     final props = _rxChar!.properties;
+    // Escritura CON respuesta, como la app oficial:
+    // writeRXCharacteristic nunca cambia el tipo de escritura, así
+    // que Android usa WRITE_TYPE_DEFAULT (con confirmación GATT).
+    // Preferir sin respuesta hacía que el stick ignorara los
+    // comandos de control. Cada trama TX queda en el registro con
+    // su duración: en vivo una escritura sin ack atoró la cola
+    // segundos (mapeos registrados a las :51, TX hasta las :55),
+    // así que hay timeout de 2 s y la cola sigue aunque una
+    // escritura se quede colgada.
     final bool withoutResponse;
     final String kind;
     if (props.write) {
@@ -1739,10 +1394,6 @@ class NachimbongBle extends ChangeNotifier {
           .write(bytes, withoutResponse: withoutResponse)
           .timeout(const Duration(seconds: 2));
       _logLine('→ TX: ${_hex(bytes)} ($kind, ${watch.elapsedMilliseconds} ms)');
-      if (_resetHint != null) {
-        _resetHint = null;
-        notifyListeners();
-      }
       return true;
     } on TimeoutException {
       _logLine('→ TX: ${_hex(bytes)} ($kind, SIN ACK en 2000 ms; '
@@ -1752,40 +1403,15 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   /// Manda un preset A5 y registra el conteo ACK/SIN ACK de ese
-  /// preset en la sesión. Variante 01 = color fijo (oficial);
-  /// variante 02 = solo preview de verificación, colapsa el
-  /// color a preset % 4 (probado en vivo el 14 dic 2026).
-  ///
-  /// [hybrid] (cambios explícitos de color y encendido): manda
-  /// primero variante 02, que sí prende el LED, e inmediatamente
-  /// variante 01 con el mismo preset, para que el 01 recolore
-  /// sobre el LED ya encendido. Motivo: el 14 dic 2026 la
-  /// variante 01 sola, tras la verificación, no encendió nada
-  /// aunque todas las escrituras tuvieron ACK. El heartbeat NO
-  /// usa híbrido (repite solo 01) para no parpadear cada 4 s.
+  /// preset en la sesión. Si queda SIN ACK con variante 02, lo
+  /// recuerda para el experimento de variante 01 en la siguiente
+  /// conexión (una sola vez, sin bucle).
   Future<bool> _sendPresetFrame(int preset,
-      {int variant = 0x01,
-      bool quiet = false,
-      bool hybrid = false,
-      bool heartbeat = false,
-      bool coalesce = false}) async {
-    // Blanco (preset 0) confirmado en vivo el 14 dic 2026: no
-    // prende blanco, mezcla/bloquea el stick. Nunca se manda.
-    if (preset == 0) {
-      _logLine('Preset 0 (blanco) no se manda: en vivo bloquea '
-          'el lightstick.');
-      return false;
-    }
-    if (hybrid && variant == 0x01) {
-      _logLine('→ A5 preset $preset variante 02+01');
-      await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
-    }
-    final acked = await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
-        heartbeat: heartbeat, coalesceColor: coalesce, preset: preset);
-    if (!acked) {
-      _resetHint = tr('connectFailed');
-      notifyListeners();
-    }
+      {int variant = 0x02,
+      bool queueExperiment = true,
+      bool quiet = false}) async {
+    final acked =
+        await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
     _presetAckCounts[preset] = acked
         ? (ack: counts.ack + 1, sinAck: counts.sinAck)
@@ -1796,7 +1422,31 @@ class NachimbongBle extends ChangeNotifier {
           '${acked ? 'ACK' : 'SIN ACK'} · sesión ACK ${updated.ack}, '
           'SIN ACK ${updated.sinAck}');
     }
+    if (!acked && variant == 0x02 && queueExperiment) {
+      _pendingVariantExperiment = preset;
+      _logLine('Preset $preset SIN ACK: en la siguiente conexión '
+          'se probará una vez con variante 01.');
+    }
     return acked;
+  }
+
+  /// Experimento de un solo intento: tras una conexión exitosa,
+  /// si un preset quedó SIN ACK con variante 02, reintentarlo con
+  /// variante 01 y registrar si responde. No se repite.
+  Future<void> _runVariantExperiment() async {
+    final preset = _pendingVariantExperiment;
+    if (preset == null) return;
+    _pendingVariantExperiment = null;
+    _logLine('Experimento variante 01 preset $preset '
+        '(${presets[preset].name}): reintentando una vez...');
+    try {
+      final acked =
+          await _sendPresetFrame(preset, variant: 0x01, queueExperiment: false);
+      _logLine('Experimento variante 01 preset $preset: '
+          '${acked ? 'ACK (respondió)' : 'SIN ACK (tampoco respondió)'}');
+    } catch (e) {
+      _logLine('Experimento variante 01 preset $preset: falló ($e)');
+    }
   }
 
   /// UUID corto para el registro: 000092a4-... -> 92a4.
