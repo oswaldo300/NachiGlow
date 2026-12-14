@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../ble/light_modes.dart';
@@ -29,27 +29,26 @@ class ControlScreen extends StatefulWidget {
 class _ControlScreenState extends State<ControlScreen> {
   // Color inicial: el último que aplicó el servicio, para que la
   // pantalla y el stick coincidan al entrar o reconectar.
-  late Color _color =
-      Color.fromARGB(255, ble.lastRgb[0], ble.lastRgb[1], ble.lastRgb[2]);
+  // Solo hay 4 colores reales alcanzables (rojo, naranja,
+  // verde, azul): el color inicial se ajusta al más cercano.
+  late Color _color = Color(NachimbongBle.nearestRealColor(
+          ble.lastRgb[0], ble.lastRgb[1], ble.lastRgb[2])
+      .argb);
   double _brightness = 10;
   bool _isOn = true;
   bool _showLog = false;
   String? _busyAction;
-  Timer? _colorDebounce;
   int? _selectedPreset;
 
   late final LightShowEngine _engine;
   double _speed = 1.0;
-  bool _fade = true;
+  bool _fade = false;
 
   /// 4 colores para los shows (degradado usa los 2 primeros,
   /// personalizado usa los 4). Tocar un círculo lo pinta con el color
   /// actual de la rueda.
   final List<Color> _showColors = [
-    _red,
-    Colors.blue,
-    Colors.green,
-    const Color(0xFFFF00FF),
+    for (final c in NachimbongBle.realColors) Color(c.argb),
   ];
 
   NachimbongBle get ble => widget.ble;
@@ -85,7 +84,6 @@ class _ControlScreenState extends State<ControlScreen> {
 
   @override
   void dispose() {
-    _colorDebounce?.cancel();
     _engine.removeListener(_onEngineChange);
     ble.removeListener(_onBleChange);
     _engine.dispose();
@@ -202,62 +200,77 @@ class _ControlScreenState extends State<ControlScreen> {
               ),
               const SizedBox(height: 22),
               const _SectionTitle('Color'),
-              const SizedBox(height: 10),
-              _GlassCard(
-                child: ColorPicker(
-                  pickerColor: _color,
-                  onColorChanged: (c) {
-                    // Color fijo manda: si un show estaba corriendo,
-                    // pararlo para que no pise este color.
-                    if (_engine.isRunning) _engine.stop();
-                    setState(() {
-                      _color = c;
-                      _isOn = true;
-                      _selectedPreset = null;
-                    });
-                    // Enviar en vivo, con una pequeña espera para no
-                    // saturar el Bluetooth mientras se arrastra.
-                    _colorDebounce?.cancel();
-                    _colorDebounce =
-                        Timer(const Duration(milliseconds: 120), () {
-                      ble.setRgb(c.red, c.green, c.blue).catchError((_) {});
-                    });
-                  },
-                  enableAlpha: false,
-                  labelTypes: const [],
-                  paletteType: PaletteType.hueWheel,
-                  hexInputController: null,
-                ),
+              const SizedBox(height: 4),
+              const Text(
+                'Colores disponibles del lightstick: en este '
+                'modelo solo prenden rojo, naranja, verde y azul.',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
-              const SizedBox(height: 22),
-              const _SectionTitle('Colores preset'),
               const SizedBox(height: 10),
               _GlassCard(
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: List.generate(NachimbongBle.presets.length, (i) {
-                    // Color real del preset según la tabla oficial:
-                    // la muestra en pantalla es el color que prende.
-                    final preset = NachimbongBle.presets[i];
-                    final c = Color(preset.argb);
-                    return _GlossyDot(
-                      color: c,
-                      selected: _selectedPreset == i,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _run('color preset', () async {
-                                await _engine.stop();
-                                await ble.setPreset(i,
-                                    rgb: [c.red, c.green, c.blue]);
-                                setState(() {
-                                  _color = c;
-                                  _isOn = true;
-                                  _selectedPreset = i;
-                                });
-                              }),
-                    );
-                  }),
+                child: Column(
+                  children: [
+                    _ColorRing(
+                      selected: _selectedPreset,
+                      onPick: (choice) {
+                        if (_busyAction != null) return;
+                        _run('color', () async {
+                          await _engine.stop();
+                          final c = Color(choice.argb);
+                          await ble.setPreset(choice.preset,
+                              rgb: [c.red, c.green, c.blue]);
+                          setState(() {
+                            _color = c;
+                            _isOn = true;
+                            _selectedPreset = choice.preset;
+                          });
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        for (final choice in NachimbongBle.realColors)
+                          Column(
+                            children: [
+                              _GlossyDot(
+                                color: Color(choice.argb),
+                                size: 44,
+                                selected: _selectedPreset == choice.preset,
+                                onTap: _busyAction != null
+                                    ? null
+                                    : () => _run('color preset', () async {
+                                          await _engine.stop();
+                                          final c = Color(choice.argb);
+                                          await ble.setPreset(choice.preset,
+                                              rgb: [c.red, c.green, c.blue]);
+                                          setState(() {
+                                            _color = c;
+                                            _isOn = true;
+                                            _selectedPreset = choice.preset;
+                                          });
+                                        }),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                choice.name,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _selectedPreset == choice.preset
+                                      ? Colors.white
+                                      : Colors.white54,
+                                  fontWeight:
+                                      _selectedPreset == choice.preset
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 22),
@@ -340,7 +353,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.breathing),
                       ),
-                      description: 'Dimming: sube y baja de intensidad suave.',
+                      description: 'Dimming: pulsa el color elegido, como respiración.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -351,7 +364,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.party),
                       ),
-                      description: 'Fiesta: colores rápidos y saltos de tono.',
+                      description: 'Fiesta: salta rápido entre los 4 colores.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -362,7 +375,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.rainbow),
                       ),
-                      description: 'Arcoíris continuo por todo el espectro.',
+                      description: 'Recorre los 4 colores en orden, lento.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -373,7 +386,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.rotations),
                       ),
-                      description: 'El tono gira continuo por el círculo de color.',
+                      description: 'Gira por los 4 colores, más rápido que Rainbow.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -384,7 +397,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.gradient),
                       ),
-                      description: 'Fundido ida y vuelta entre 2 colores.',
+                      description: 'Alterna entre 2 colores (sin fundido: el lightstick solo salta).',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -395,7 +408,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.therapy),
                       ),
-                      description: 'Transiciones suaves y lentas, para relajarse.',
+                      description: 'Cambia lento entre los colores, para relajarse.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -406,7 +419,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.candle),
                       ),
-                      description: 'Parpadeo cálido tipo vela.',
+                      description: 'Parpadeo naranja irregular, tipo vela.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -428,7 +441,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startShow(LightMode.custom),
                       ),
-                      description: 'Tu secuencia de 2 a 4 colores.',
+                      description: 'Tu secuencia de 2 a 4 colores, con salto.',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -448,8 +461,8 @@ class _ControlScreenState extends State<ControlScreen> {
                     const SizedBox(height: 18),
                     Text(
                       showMode == LightMode.gradient
-                          ? 'Colores del degradado (toca uno para pintarlo con el color de la rueda)'
-                          : 'Colores del show (toca uno para pintarlo con el color de la rueda)',
+                          ? 'Colores del degradado (toca uno para cambiarlo entre los 4 reales)'
+                          : 'Colores del show (toca uno para cambiarlo entre los 4 reales)',
                       style: const TextStyle(
                           color: Colors.white54, fontSize: 13),
                     ),
@@ -466,8 +479,20 @@ class _ControlScreenState extends State<ControlScreen> {
                               size: 46,
                               selected: true,
                               onTap: () {
+                                // Tocar cicla entre los 4 colores
+                                // reales: nunca un color imposible.
+                                final current = NachimbongBle
+                                    .nearestRealColor(
+                                        _showColors[i].red,
+                                        _showColors[i].green,
+                                        _showColors[i].blue);
+                                final idx = NachimbongBle.realColors
+                                    .indexOf(current);
+                                final next = NachimbongBle.realColors[
+                                    (idx + 1) %
+                                        NachimbongBle.realColors.length];
                                 setState(() {
-                                  _showColors[i] = _color;
+                                  _showColors[i] = Color(next.argb);
                                   _engine.colors = List.of(_showColors);
                                 });
                               },
@@ -478,20 +503,10 @@ class _ControlScreenState extends State<ControlScreen> {
                   ],
                   if (showMode == LightMode.custom) ...[
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        const Text('Fundido'),
-                        Switch(
-                          value: _fade,
-                          activeColor: _red,
-                          onChanged: (v) {
-                            setState(() => _fade = v);
-                            _engine.fade = v;
-                          },
-                        ),
-                        const Text('Salto',
-                            style: TextStyle(color: Colors.white54)),
-                      ],
+                    const Text(
+                      'Salto entre colores: no hay fundido posible '
+                      'en este lightstick.',
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
                     ),
                   ],
                   if (showMode != null && showMode != LightMode.fixed) ...[
@@ -641,7 +656,7 @@ class _ControlScreenState extends State<ControlScreen> {
                             ? null
                             : () => _startAutonomous(4, 'Candle'),
                       ),
-                      description: 'Parpadeo cálido tipo vela.',
+                      description: 'Efecto nativo del firmware (puede verse como fiesta de colores).',
                     ),
                     _EffectRow(
                       pill: _Pill(
@@ -1212,4 +1227,111 @@ class _LogCardState extends State<_LogCard> {
       ),
     );
   }
+}
+
+/// Aro de colores con SOLO los 4 colores reales alcanzables
+/// (rojo, naranja, verde, azul). Sustituye a la rueda cromática,
+/// que prometía tonos que este firmware no puede prender.
+/// Tocar un segmento manda ese color; el centro muestra el
+/// nombre del color elegido.
+class _ColorRing extends StatelessWidget {
+  const _ColorRing({required this.selected, required this.onPick});
+
+  /// Preset seleccionado, o null si aún no se elige en el aro.
+  final int? selected;
+  final void Function(ColorChoice choice) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 230.0;
+    final choices = NachimbongBle.realColors;
+    ColorChoice? current;
+    for (final c in choices) {
+      if (c.preset == selected) current = c;
+    }
+    return GestureDetector(
+      onTapDown: (details) {
+        final center = const Offset(size / 2, size / 2);
+        final v = details.localPosition - center;
+        if (v.distance < size * 0.28) return; // centro: no es segmento
+        // Ángulo desde arriba, en sentido horario, como se pinta.
+        var angle = math.atan2(v.dx, -v.dy);
+        if (angle < 0) angle += 2 * math.pi;
+        final index =
+            (angle / (2 * math.pi) * choices.length).floor() %
+                choices.length;
+        onPick(choices[index]);
+      },
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              size: const Size(size, size),
+              painter: _ColorRingPainter(selected: selected),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.lightbulb_outline,
+                  size: 30,
+                  color: current == null
+                      ? Colors.white54
+                      : Color(current.argb),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  current?.name ?? 'Toca un color',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorRingPainter extends CustomPainter {
+  const _ColorRingPainter({required this.selected});
+
+  final int? selected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final choices = NachimbongBle.realColors;
+    final rect = Offset.zero & size;
+    final stroke = size.width * 0.17;
+    final arcRect = rect.deflate(stroke / 2 + 4);
+    final sweep = 2 * math.pi / choices.length;
+    const gap = 0.06; // separación entre segmentos, en radianes
+    for (var i = 0; i < choices.length; i++) {
+      final choice = choices[i];
+      final isSelected = choice.preset == selected;
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isSelected ? stroke + 8 : stroke
+        ..strokeCap = StrokeCap.round
+        ..color = Color(choice.argb)
+            .withOpacity(selected == null || isSelected ? 1.0 : 0.45);
+      canvas.drawArc(
+        arcRect,
+        -math.pi / 2 + i * sweep + gap / 2,
+        sweep - gap,
+        false,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ColorRingPainter oldDelegate) =>
+      oldDelegate.selected != selected;
 }
