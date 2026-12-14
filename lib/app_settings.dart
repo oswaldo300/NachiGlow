@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -39,6 +41,24 @@ class AppSettings extends ChangeNotifier {
   bool _connectionSound = true;
   bool get connectionSound => _connectionSound;
 
+  /// Orden de modos de luz elegido por el usuario (nombres de
+  /// LightMode), persistido como idioma/tema.
+  List<String> _modeOrder = List.of(defaultModeOrder);
+  List<String> get modeOrder => List.unmodifiable(_modeOrder);
+
+  static const List<String> defaultModeOrder = [
+    'strobe',
+    'breathing',
+    'party',
+    'rainbow',
+    'rotations',
+    'gradient',
+    'therapy',
+    'candle',
+    'twoColor',
+    'music',
+  ];
+
   bool _loaded = false;
   bool get loaded => _loaded;
 
@@ -50,6 +70,7 @@ class AppSettings extends ChangeNotifier {
   static const _accentKey = 'app_accent';
   static const _languageKey = 'app_language';
   static const _connSoundKey = 'connection_sound';
+  static const _modeOrderKey = 'mode_order';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -60,6 +81,14 @@ class AppSettings extends ChangeNotifier {
     // El tema naranja pasó a amarillo; migra la preferencia.
     if (name == 'orange') _accent = AppAccent.yellow;
     _connectionSound = prefs.getBool(_connSoundKey) ?? true;
+    final savedOrder = prefs.getStringList(_modeOrderKey);
+    if (savedOrder != null && savedOrder.isNotEmpty) {
+      // Solo modos conocidos; los nuevos se agregan al final.
+      _modeOrder = [
+        ...savedOrder.where(defaultModeOrder.contains),
+        ...defaultModeOrder.where((m) => !savedOrder.contains(m)),
+      ];
+    }
     final lang = prefs.getString(_languageKey);
     for (final l in AppLanguage.values) {
       if (l.name == lang) _language = l;
@@ -123,6 +152,86 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_connSoundKey, value);
+  }
+
+  Future<void> setModeOrder(List<String> order) async {
+    _modeOrder = List.of(order);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_modeOrderKey, _modeOrder);
+  }
+
+  /// Copia de seguridad JSON: tema, idioma, sonido, orden de
+  /// modos, lightsticks guardados y uso de batería por MAC.
+  Future<String> exportBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    final battery = <String, int>{};
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith('battery_usage_seconds_')) {
+        battery[key] = prefs.getInt(key) ?? 0;
+      }
+    }
+    return const JsonEncoder.withIndent('  ').convert({
+      'app': 'NachiGlow',
+      'backupVersion': 1,
+      'accent': _accent.name,
+      'language': _language.name,
+      'connectionSound': _connectionSound,
+      'modeOrder': _modeOrder,
+      'savedLightsticks': prefs.getString('saved_lightsticks_v1'),
+      'batteryUsage': battery,
+    });
+  }
+
+  /// Restaura una copia exportada. Devuelve false si el JSON
+  /// no es una copia válida de NachiGlow.
+  Future<bool> importBackup(String jsonText) async {
+    try {
+      final data = jsonDecode(jsonText) as Map<String, dynamic>;
+      if (data['app'] != 'NachiGlow') return false;
+      final prefs = await SharedPreferences.getInstance();
+      final accentName = data['accent'] as String?;
+      for (final a in AppAccent.values) {
+        if (a.name == accentName) _accent = a;
+      }
+      if (accentName == 'orange') _accent = AppAccent.yellow;
+      final langName = data['language'] as String?;
+      for (final l in AppLanguage.values) {
+        if (l.name == langName) _language = l;
+      }
+      currentLanguage = _language;
+      _connectionSound = data['connectionSound'] as bool? ?? true;
+      final order = (data['modeOrder'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList();
+      if (order != null && order.isNotEmpty) {
+        _modeOrder = [
+          ...order.where(defaultModeOrder.contains),
+          ...defaultModeOrder.where((m) => !order.contains(m)),
+        ];
+      }
+      final saved = data['savedLightsticks'] as String?;
+      if (saved != null) {
+        await prefs.setString('saved_lightsticks_v1', saved);
+      }
+      final battery = data['batteryUsage'] as Map<String, dynamic>?;
+      if (battery != null) {
+        for (final e in battery.entries) {
+          if (e.key.startsWith('battery_usage_seconds_')) {
+            await prefs.setInt(e.key, (e.value as num).toInt());
+          }
+        }
+      }
+      await prefs.setString(_accentKey, _accent.name);
+      await prefs.setString(_languageKey, _language.name);
+      await prefs.setBool(_connSoundKey, _connectionSound);
+      await prefs.setStringList(_modeOrderKey, _modeOrder);
+      _applyAccentGlobals();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Tema oscuro OLED con el acento elegido. Material You usa

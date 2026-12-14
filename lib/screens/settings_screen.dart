@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_settings.dart';
@@ -27,10 +30,11 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _languageLoading = false;
+  Color? _revealColor;
+  int _revealSeq = 0;
 
   AppSettings get settings => widget.settings;
   NachimbongBle get ble => widget.ble;
-
 
   String get _logText => ble.log.join('\n');
 
@@ -60,9 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ok
-              ? tr('reportCopied')
-              : tr('reportMailFail')),
+          content: Text(ok ? tr('reportCopied') : tr('reportMailFail')),
         ),
       );
     }
@@ -73,6 +75,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(tr('logCopied'))),
+      );
+    }
+  }
+
+  Future<void> _exportBackup() async {
+    final json = await settings.exportBackup();
+    await Share.shareXFiles(
+      [
+        XFile.fromData(
+          Uint8List.fromList(utf8.encode(json)),
+          name: 'nachiglow-backup.json',
+          mimeType: 'application/json',
+        ),
+      ],
+      subject: 'NachiGlow backup',
+    );
+  }
+
+  Future<void> _importBackup() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+      withData: true,
+    );
+    final bytes = result?.files.single.bytes;
+    if (bytes == null) return;
+    final ok = await settings.importBackup(utf8.decode(bytes));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(ok ? tr('backupImported') : tr('backupImportFail'))),
       );
     }
   }
@@ -138,6 +171,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             letterSpacing: 0.4,
                           ),
                         ),
+                        const Spacer(),
+                        IconButton(
+                          icon: Icon(Icons.help_outline, color: kCrimsonLight),
+                          tooltip: tr('help'),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const _HelpScreen(),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -162,15 +205,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     selected: settings.language == lang,
                                     onSelected: (_) async {
                                       if (settings.language == lang) return;
-                                      setState(
-                                          () => _languageLoading = true);
+                                      setState(() => _languageLoading = true);
                                       settings.setLanguage(lang);
                                       await Future<void>.delayed(
-                                          const Duration(
-                                              milliseconds: 450));
+                                          const Duration(milliseconds: 450));
                                       if (mounted) {
-                                        setState(() =>
-                                            _languageLoading = false);
+                                        setState(
+                                            () => _languageLoading = false);
                                       }
                                     },
                                   ),
@@ -201,7 +242,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ChoiceChip(
                                   label: Text(accent == AppAccent.materialYou
                                       ? accent.label
-                                      : tr('accent${accent.name[0].toUpperCase()}${accent.name.substring(1)}')),
+                                      : tr(
+                                          'accent${accent.name[0].toUpperCase()}${accent.name.substring(1)}')),
                                   selected: settings.accent == accent,
                                   avatar: accent == AppAccent.materialYou
                                       ? const Icon(Icons.palette_outlined,
@@ -211,6 +253,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           backgroundColor: accent.seed,
                                         ),
                                   onSelected: (_) async {
+                                    if (!MediaQuery.disableAnimationsOf(
+                                        context)) {
+                                      setState(() {
+                                        _revealColor = accent.seed;
+                                        _revealSeq++;
+                                      });
+                                    }
                                     await settings.setAccent(accent);
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context)
@@ -284,6 +333,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 26),
+                    _SettingsTitle(tr('backup')),
+                    const SizedBox(height: 10),
+                    _SettingsCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          _SettingsTile(
+                            icon: Icons.upload_outlined,
+                            title: tr('exportBackup'),
+                            subtitle: tr('backupHint'),
+                            onTap: _exportBackup,
+                          ),
+                          const _SettingsDivider(),
+                          _SettingsTile(
+                            icon: Icons.download_outlined,
+                            title: tr('importBackup'),
+                            subtitle: tr('backupHint'),
+                            onTap: _importBackup,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 26),
                     _SettingsTitle(tr('about')),
                     const SizedBox(height: 10),
                     _SettingsCard(
@@ -301,6 +373,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+          if (_revealColor != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(_revealSeq),
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 500),
+                  curve: Curves.easeOutCubic,
+                  onEnd: () {
+                    if (mounted) setState(() => _revealColor = null);
+                  },
+                  builder: (context, t, _) {
+                    final size = MediaQuery.sizeOf(context);
+                    final maxR = math.sqrt(
+                        size.width * size.width + size.height * size.height);
+                    return CustomPaint(
+                      painter: _ThemeRevealPainter(
+                        color: _revealColor!,
+                        center: Offset(size.width / 2, size.height * 0.35),
+                        radius: maxR * t,
+                        opacity: 0.30 * (1 - t),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           if (_languageLoading)
             Positioned.fill(
               child: ColoredBox(
@@ -614,4 +713,94 @@ class _FallingHeart {
   final double sway;
   final double phase;
   final double opacity;
+}
+
+/// Expansión radial del color de tema recién elegido,
+/// igual que la del aro de colores en control.
+class _ThemeRevealPainter extends CustomPainter {
+  const _ThemeRevealPainter({
+    required this.color,
+    required this.center,
+    required this.radius,
+    required this.opacity,
+  });
+
+  final Color color;
+  final Offset center;
+  final double radius;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = color.withOpacity(opacity.clamp(0.0, 1.0)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ThemeRevealPainter old) =>
+      old.radius != radius || old.color != color || old.opacity != opacity;
+}
+
+/// Ayuda / preguntas frecuentes: conexión paso a paso,
+/// errores comunes y avisos importantes.
+class _HelpScreen extends StatelessWidget {
+  const _HelpScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = <(String, String)>[
+      (tr('helpConnectTitle'), tr('helpConnectBody')),
+      (tr('helpPairTitle'), tr('helpPairBody')),
+      (tr('helpBatteriesTitle'), tr('helpBatteriesBody')),
+      (tr('helpStuckTitle'), tr('helpStuckBody')),
+      (tr('helpColorsTitle'), tr('helpColorsBody')),
+      (tr('helpErrorsTitle'), tr('helpErrorsBody')),
+    ];
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: Text(tr('help')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
+        children: [
+          for (final section in sections) ...[
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.05),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: kCrimson.withOpacity(0.22)),
+              ),
+              child: ExpansionTile(
+                iconColor: kCrimsonLight,
+                collapsedIconColor: Colors.white54,
+                title: Text(
+                  section.$1,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        section.$2,
+                        style:
+                            const TextStyle(color: Colors.white70, height: 1.5),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
+  }
 }

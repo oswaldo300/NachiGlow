@@ -510,7 +510,13 @@ const Map<String, List<String>> _strings = {
     '새 배터리',
     '新しい電池'
   ],
-  'saveLsTitle': ['Save lightstick', 'Guardar lightstick', 'Salvar lightstick', '라이트스틱 저장', 'ライトスティックを保存'],
+  'saveLsTitle': [
+    'Save lightstick',
+    'Guardar lightstick',
+    'Salvar lightstick',
+    '라이트스틱 저장',
+    'ライトスティックを保存'
+  ],
   'saveLsBody': [
     'Give it a name to recognize it and connect faster next time, without scanning.',
     'Ponle un nombre para reconocerlo y conectar más rápido la próxima vez, sin buscarlo en el escaneo.',
@@ -518,10 +524,28 @@ const Map<String, List<String>> _strings = {
     '이름을 붙이면 다음에 스캔 없이 더 빠르게 연결할 수 있습니다.',
     '名前を付けると、次回スキャンせずに素早く接続できます。'
   ],
-  'saveLsPrefix': ['Lightstick of ', 'Lightstick de ', 'Lightstick de ', '라이트스틱 ', 'ライトスティック '],
-  'saveLsHint': ['Lightstick of...', 'Lightstick de...', 'Lightstick de...', '라이트스틱...', 'ライトスティック...'],
+  'saveLsPrefix': [
+    'Lightstick of ',
+    'Lightstick de ',
+    'Lightstick de ',
+    '라이트스틱 ',
+    'ライトスティック '
+  ],
+  'saveLsHint': [
+    'Lightstick of...',
+    'Lightstick de...',
+    'Lightstick de...',
+    '라이트스틱...',
+    'ライトスティック...'
+  ],
   'notNow': ['Not now', 'Ahora no', 'Agora não', '나중에', '今はしない'],
-  'savedAs': ['Saved as "{name}"', 'Guardado como "{name}"', 'Salvo como "{name}"', '"{name}"으로 저장됨', '「{name}」として保存しました'],
+  'savedAs': [
+    'Saved as "{name}"',
+    'Guardado como "{name}"',
+    'Salvo como "{name}"',
+    '"{name}"으로 저장됨',
+    '「{name}」として保存しました'
+  ],
   'forgetBody': [
     '"{name}" will stop appearing in My lightsticks. You can find it again with a normal scan.',
     '"{name}" dejará de aparecer en Mis lightsticks. Podrás encontrarlo de nuevo con el escaneo normal.',
@@ -529,8 +553,20 @@ const Map<String, List<String>> _strings = {
     '"{name}"은(는) 내 라이트스틱에 더 이상 표시되지 않습니다. 일반 스캔으로 다시 찾을 수 있습니다.',
     '「{name}」はマイライトスティックに表示されなくなります。通常のスキャンで再度見つけられます。'
   ],
-  'forgot': ['Forgot "{name}"', 'Se olvidó "{name}"', 'Esqueceu "{name}"', '"{name}"을(를) 잊었습니다', '「{name}」を忘れました'],
-  'reportSubject': ['NachiGlow: error report', 'NachiGlow: reporte de error', 'NachiGlow: relatório de erro', 'NachiGlow: 오류 보고', 'NachiGlow: エラーレポート'],
+  'forgot': [
+    'Forgot "{name}"',
+    'Se olvidó "{name}"',
+    'Esqueceu "{name}"',
+    '"{name}"을(를) 잊었습니다',
+    '「{name}」を忘れました'
+  ],
+  'reportSubject': [
+    'NachiGlow: error report',
+    'NachiGlow: reporte de error',
+    'NachiGlow: relatório de erro',
+    'NachiGlow: 오류 보고',
+    'NachiGlow: エラーレポート'
+  ],
   'reportBody': [
     'Describe the problem:\n\n\n---\nLast BLE log lines (the full log is copied to your clipboard):\n',
     'Describe el problema:\n\n\n---\nÚltimas líneas del registro BLE (el completo quedó copiado en tu portapapeles):\n',
@@ -552,7 +588,13 @@ const Map<String, List<String>> _strings = {
     '이메일을 열 수 없습니다. 로그를 복사했습니다',
     'メールを開けませんでした。ログをコピーしました'
   ],
-  'themeApplied': ['{name} theme applied', 'Tema {name} aplicado', 'Tema {name} aplicado', '{name} 테마 적용됨', '{name}テーマを適用しました'],
+  'themeApplied': [
+    '{name} theme applied',
+    'Tema {name} aplicado',
+    'Tema {name} aplicado',
+    '{name} 테마 적용됨',
+    '{name}テーマを適用しました'
+  ],
   'materialYouUnavailable': [
     'Material You is not available on this phone; crimson is used',
     'Material You no está disponible en este teléfono; se usa el carmesí',
@@ -560,7 +602,13 @@ const Map<String, List<String>> _strings = {
     '이 전화에서는 Material You를 사용할 수 없어 크림슨을 사용합니다',
     'この端末ではMaterial Youが使えないため、クリムゾンを使用します'
   ],
-  'dedicationTitle': ['For Steph', 'Para Steph', 'Para Steph', 'Steph에게', 'Stephへ'],
+  'dedicationTitle': [
+    'For Steph',
+    'Para Steph',
+    'Para Steph',
+    'Steph에게',
+    'Stephへ'
+  ],
   'dedicationBody': [
     'Because your light shines brightest of all. This app exists so it never stops shining.',
     'Porque tu luz es la que mejor brilla de todas. Esta app existe para que nunca deje de brillar.',
@@ -574,5 +622,161 @@ const Map<String, List<String>> _strings = {
     'Estimativa baixa: coloque baterias novas, principalmente se desconectar com cores quentes.',
     '추정치가 낮습니다: 새 배터리를 넣으세요. 특히 따뜻한 색상에서 끊기면요.',
     '推定が低いです。新しい電池を入れてください。特に暖色で切れる場合。'
+  ],
+  'colorRed': ['Red', 'Rojo', 'Vermelho', '빨강', '赤'],
+  'colorYellow': ['Yellow', 'Amarillo', 'Amarelo', '노랑', '黄色'],
+  'colorGreen': ['Green', 'Verde', 'Verde', '초록', '緑'],
+  'colorBlue': ['Blue', 'Azul', 'Azul', '파랑', '青'],
+  'batteryUsageMinutes': [
+    'min of use',
+    'min de uso',
+    'min de uso',
+    '분 사용',
+    '分使用'
+  ],
+  'sleepTimer': [
+    'Sleep timer',
+    'Temporizador de apagado',
+    'Timer para desligar',
+    '자동 끄기 타이머',
+    'スリープタイマー'
+  ],
+  'sleepTimerHint': [
+    'Turns the light off by itself after the chosen time.',
+    'Apaga la luz sola tras el tiempo elegido.',
+    'Desliga a luz sozinho após o tempo escolhido.',
+    '선택한 시간이 지나면 자동으로 꺼집니다.',
+    '選んだ時間が過ぎると自動で消えます。'
+  ],
+  'sleepOff': ['Off', 'Apagado', 'Desligado', '끔', 'オフ'],
+  'minutesShort': ['{n} min', '{n} min', '{n} min', '{n}분', '{n}分'],
+  'reorderHint': [
+    'Hold a mode to reorder the list. Your order is saved.',
+    'Mantén pulsado un modo para reordenar la lista. Tu orden se guarda.',
+    'Segure um modo para reordenar a lista. Sua ordem é salva.',
+    '모드를 길게 눌러 순서를 바꾸세요. 순서는 저장됩니다.',
+    'モードを長押しして並べ替えます。順序は保存されます。'
+  ],
+  'reorderDone': ['Done', 'Listo', 'Pronto', '완료', '完了'],
+  'backup': ['Backup', 'Copia de seguridad', 'Backup', '백업', 'バックアップ'],
+  'backupHint': [
+    'Export or import your theme, language, mode order, saved lightsticks and battery usage.',
+    'Exporta o importa tu tema, idioma, orden de modos, lightsticks guardados y uso de batería.',
+    'Exporte ou importe seu tema, idioma, ordem dos modos, lightsticks salvos e uso de bateria.',
+    '테마, 언어, 모드 순서, 저장된 라이트스틱, 배터리 사용량을 내보내거나 가져옵니다.',
+    'テーマ、言語、モード順序、保存済みライトスティック、電池使用量を書き出し／読み込みします。'
+  ],
+  'exportBackup': [
+    'Export backup',
+    'Exportar copia',
+    'Exportar backup',
+    '백업 내보내기',
+    'バックアップを書き出す'
+  ],
+  'importBackup': [
+    'Import backup',
+    'Importar copia',
+    'Importar backup',
+    '백업 가져오기',
+    'バックアップを読み込む'
+  ],
+  'backupImported': [
+    'Backup imported',
+    'Copia importada',
+    'Backup importado',
+    '백업을 가져왔습니다',
+    'バックアップを読み込みました'
+  ],
+  'backupImportFail': [
+    'That file is not a valid NachiGlow backup',
+    'Ese archivo no es una copia válida de NachiGlow',
+    'Esse arquivo não é um backup válido do NachiGlow',
+    'NachiGlow 백업 파일이 아닙니다',
+    'NachiGlowのバックアップファイルではありません'
+  ],
+  'help': ['Help', 'Ayuda', 'Ajuda', '도움말', 'ヘルプ'],
+  'helpConnectTitle': [
+    'How to connect, step by step',
+    'Cómo conectar, paso a paso',
+    'Como conectar, passo a passo',
+    '연결 방법 단계별 안내',
+    '接続方法（ステップごと）'
+  ],
+  'helpConnectBody': [
+    '1. Put fresh batteries in the lightstick and turn it on with its button.\n2. Open NachiGlow and tap the V1 lightstick.\n3. Tap your lightstick when it appears.\n4. The lightstick lights up in one color: tap that same color on screen (color verification).\n5. Done: you enter with that color and can control it.',
+    '1. Pon pilas nuevas en el lightstick y préndelo con su botón.\n2. Abre NachiGlow y toca el lightstick V1.\n3. Toca tu lightstick cuando aparezca.\n4. El lightstick prende de un color: toca ese mismo color en pantalla (verificación de color).\n5. Listo: entras con ese color y ya lo controlas.',
+    '1. Coloque baterias novas no lightstick e ligue pelo botão.\n2. Abra o NachiGlow e toque no lightstick V1.\n3. Toque no seu lightstick quando aparecer.\n4. O lightstick acende em uma cor: toque a mesma cor na tela (verificação de cor).\n5. Pronto: você entra com essa cor e já controla.',
+    '1. 라이트스틱에 새 배터리를 넣고 버튼으로 켜세요.\n2. NachiGlow를 열고 V1 라이트스틱을 누르세요.\n3. 라이트스틱이 나타나면 누르세요.\n4. 라이트스틱이 한 가지 색으로 켜집니다: 화면에서 같은 색을 누르세요(색상 확인).\n5. 완료: 그 색상으로 들어가 제어할 수 있습니다.',
+    '1. ライトスティックに新しい電池を入れ、ボタンで電源を入れます。\n2. NachiGlowを開き、V1ライトスティックをタップします。\n3. 表示されたらライトスティックをタップします。\n4. ライトスティックが1色に光ります。画面で同じ色をタップしてください（色の確認）。\n5. 完了。その色で入って操作できます。'
+  ],
+  'helpPairTitle': [
+    'Do not pair it in phone Bluetooth settings',
+    'No lo emparejes en los ajustes Bluetooth del teléfono',
+    'Não pareie nas configurações Bluetooth do telefone',
+    '휴대폰 블루투스 설정에서 페어링하지 마세요',
+    '端末のBluetooth設定でペアリングしないでください'
+  ],
+  'helpPairBody': [
+    'NachiGlow connects directly over BLE. The lightstick will not show as "connected" in your phone Bluetooth settings, and that is normal. Pairing it there can break the connection: always connect from inside the app.',
+    'NachiGlow se conecta directo por BLE. El lightstick no saldrá como "conectado" en los ajustes Bluetooth de tu teléfono, y es normal. Emparejarlo ahí puede romper la conexión: conéctate siempre desde la app.',
+    'O NachiGlow conecta direto por BLE. O lightstick não aparecerá como "conectado" nas configurações Bluetooth do telefone, e isso é normal. Parear lá pode quebrar a conexão: conecte sempre pelo app.',
+    'NachiGlow는 BLE로 직접 연결됩니다. 휴대폰 블루투스 설정에 "연결됨"으로 표시되지 않는 것이 정상입니다. 거기서 페어링하면 연결이 깨질 수 있으니 항상 앱에서 연결하세요.',
+    'NachiGlowはBLEで直接接続します。端末のBluetooth設定に「接続済み」と表示されなくても正常です。そこでペアリングすると接続が壊れることがあるので、必ずアプリから接続してください。'
+  ],
+  'helpBatteriesTitle': [
+    'Fresh batteries matter',
+    'Las pilas nuevas importan',
+    'Baterias novas importam',
+    '새 배터리가 중요합니다',
+    '新しい電池が大事です'
+  ],
+  'helpBatteriesBody': [
+    'With weak batteries the lightstick disconnects or locks up, especially on warm colors (red and amber-yellow) and in effects. If colors start failing, change all batteries for fresh ones of the same type before blaming the app. The battery percentage in the app is only an estimate by usage time: the lightstick always reports 100%.',
+    'Con pilas débiles el lightstick se desconecta o se bloquea, sobre todo con colores cálidos (rojo y amarillo ámbar) y en efectos. Si los colores empiezan a fallar, cambia todas las pilas por nuevas del mismo tipo antes de culpar a la app. El porcentaje de batería en la app es solo una estimación por tiempo de uso: el lightstick siempre reporta 100%.',
+    'Com baterias fracas o lightstick desconecta ou trava, principalmente em cores quentes (vermelho e amarelo-âmbar) e efeitos. Se as cores começarem a falhar, troque todas as baterias por novas do mesmo tipo antes de culpar o app. A porcentagem no app é só uma estimativa por tempo de uso: o lightstick sempre reporta 100%.',
+    '배터리가 약하면 특히 따뜻한 색상(빨강, 호박색 노랑)과 효과에서 끊기거나 멈춥니다. 색상이 실패하기 시작하면 앱을 탓하기 전에 모든 배터리를 같은 종류의 새것으로 바꾸세요. 앱의 배터리 %는 사용 시간 기준 추정치일 뿐입니다. 라이트스틱은 항상 100%로 보고합니다.',
+    '電池が弱いと、特に暖色（赤とアンバーイエロー）やエフェクトで切断・フリーズします。色がおかしくなったら、アプリのせいにする前に全部新しい同じ種類の電池に替えてください。アプリの電池％は使用時間による推定です。ライトスティックは常に100％と報告します。'
+  ],
+  'helpStuckTitle': [
+    'Stuck on solid red?',
+    '¿Bloqueado en rojo fijo?',
+    'Travado no vermelho fixo?',
+    '빨간색으로 멈췄나요?',
+    '赤で固まったら？'
+  ],
+  'helpStuckBody': [
+    'If the lightstick stays solid red and does not change when you press its button, remove the batteries and put them back in to reset it. It has no power button to restart it. While reconnecting, the app shows this same hint under "Reconnecting".',
+    'Si el lightstick se queda en rojo fijo y no cambia al presionar su botón, quita las pilas y vuélvelas a poner para reiniciarlo. No tiene botón de apagado para reiniciar. Al reconectar, la app muestra este mismo aviso bajo "Reconectando".',
+    'Se o lightstick ficar vermelho fixo e não mudar ao apertar o botão, retire as baterias e coloque de novo para reiniciar. Ele não tem botão de desligar para reiniciar. Ao reconectar, o app mostra esse aviso sob "Reconectando".',
+    '라이트스틱이 빨간색으로 고정되고 버튼을 눌러도 바뀌지 않으면 배터리를 빼고 다시 넣어 재시작하세요. 재시작 전원 버튼이 없습니다. 재연결 중 앱이 "재연결 중" 아래에 같은 안내를 표시합니다.',
+    'ライトスティックが赤で固まり、ボタンを押しても変わらない場合は、電池を抜いて入れ直してリセットしてください。再起動用の電源ボタンはありません。再接続中は「再接続中」の下に同じ案内が表示されます。'
+  ],
+  'helpColorsTitle': [
+    'Only 4 real colors',
+    'Solo hay 4 colores reales',
+    'Só existem 4 cores reais',
+    '실제 색상은 4가지뿐',
+    '実際の色は4色だけ'
+  ],
+  'helpColorsBody': [
+    'Connected over normal Bluetooth, this lightstick only produces 4 real colors: red, amber-yellow, green and blue. The orange in the official table lights green on this firmware, so NachiGlow uses the amber-yellow that actually lights. Intermediate wheel colors round to the nearest of the 4, and white is not possible while connected.',
+    'Conectado por Bluetooth normal, este lightstick solo produce 4 colores reales: rojo, amarillo ámbar, verde y azul. El naranja de la tabla oficial prende verde en este firmware, así que NachiGlow usa el amarillo ámbar que sí prende. Los colores intermedios del círculo se redondean al más cercano de los 4, y el blanco no es posible conectado.',
+    'Conectado por Bluetooth normal, este lightstick só produz 4 cores reais: vermelho, amarelo-âmbar, verde e azul. O laranja da tabela oficial acende verde neste firmware, então o NachiGlow usa o amarelo-âmbar que acende de verdade. Cores intermediárias arredondam para a mais próxima das 4, e branco não é possível conectado.',
+    '일반 블루투스 연결에서는 실제 색상이 빨강, 호박색 노랑, 초록, 파랑 4가지뿐입니다. 공식 표의 주황은 이 펌웨어에서 초록으로 켜지므로 NachiGlow는 실제로 켜지는 호박색 노랑을 사용합니다. 중간 색상은 가장 가까운 색으로 반올림되고, 연결 중 흰색은 불가능합니다.',
+    '通常のBluetooth接続では、実際の色は赤、アンバーイエロー、緑、青の4色だけです。公式表のオレンジはこのファームウェアでは緑に光るため、NachiGlowは実際に光るアンバーイエローを使います。中間色は最も近い4色に丸められ、接続中の白はできません。'
+  ],
+  'helpErrorsTitle': [
+    'Common errors',
+    'Errores comunes',
+    'Erros comuns',
+    '자주 발생하는 오류',
+    'よくあるエラー'
+  ],
+  'helpErrorsBody': [
+    'It does not appear when scanning: check it is on, close to the phone, and not connected to another app.\nIt disconnects on red or in effects: almost always weak batteries.\nReconnecting forever: if it is stuck solid red, remove and reinsert the batteries.\nWrong verification color tapped: reconnect and tap the color it actually lights.',
+    'No aparece al buscar: revisa que esté prendido, cerca del teléfono y no conectado a otra app.\nSe desconecta con rojo o en efectos: casi siempre son pilas débiles.\nReconectando sin fin: si está en rojo fijo, quita y vuelve a poner las pilas.\nTocaste el color de verificación equivocado: reconecta y toca el color que realmente prende.',
+    'Não aparece na busca: veja se está ligado, perto do telefone e não conectado a outro app.\nDesconecta no vermelho ou em efeitos: quase sempre baterias fracas.\nReconectando sem fim: se estiver vermelho fixo, retire e recoloque as baterias.\nTocou a cor de verificação errada: reconecte e toque a cor que realmente acende.',
+    '스캔에 나타나지 않음: 켜져 있는지, 휴대폰 가까이 있는지, 다른 앱에 연결되지 않았는지 확인하세요.\n빨강이나 효과에서 끊김: 거의 항상 배터리 부족입니다.\n재연결이 끝나지 않음: 빨간색으로 고정됐다면 배터리를 빼고 다시 넣으세요.\n확인 색상을 잘못 눌렀음: 다시 연결해 실제로 켜지는 색을 누르세요.',
+    'スキャンに出てこない：電源、距離、他のアプリに接続されていないか確認してください。\n赤やエフェクトで切れる：ほぼ電池不足です。\n再接続が終わらない：赤で固まっていたら電池を抜いて入れ直してください。\n確認の色を間違えた：再接続して実際に光る色をタップしてください。'
   ],
 };
