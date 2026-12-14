@@ -124,6 +124,39 @@ class NachimbongBle extends ChangeNotifier {
     ColorChoice(20, 0xFF0000FF, 'Azul puro'),
   ];
 
+  /// Colores REALES alcanzables, comprobados en vivo el 14 dic
+  /// 2026 dictando preset por preset: con A5 variante 02 (la
+  /// única vía que prende/cambia) el color depende solo de
+  /// preset % 4 -> 0 azul, 1 rojo, 2 verde, 3 naranja. La
+  /// variante 01 no enciende ni recolorea y el A9 directo no
+  /// recolorea y bloquea el LED, así que NO hay morado, rosa,
+  /// amarillo ni blanco alcanzables. Cada entrada usa un preset
+  /// representativo de su clase y se pinta con el color que de
+  /// verdad prende.
+  static const List<ColorChoice> realColors = [
+    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
+    ColorChoice(3, 0xFFFF6D00, 'Naranja'),
+    ColorChoice(10, 0xFF00FF00, 'Verde'),
+    ColorChoice(20, 0xFF0000FF, 'Azul'),
+  ];
+
+  /// Color real alcanzable más cercano a un RGB pedido.
+  static ColorChoice nearestRealColor(int r, int g, int b) {
+    var best = realColors.first;
+    var bestDistance = double.infinity;
+    for (final c in realColors) {
+      final dr = r - ((c.argb >> 16) & 0xFF);
+      final dg = g - ((c.argb >> 8) & 0xFF);
+      final db = b - (c.argb & 0xFF);
+      final distance = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = c;
+      }
+    }
+    return best;
+  }
+
   NachimbongState _state = NachimbongState.disconnected;
   NachimbongState get state => _state;
 
@@ -1140,16 +1173,22 @@ class NachimbongBle extends ChangeNotifier {
   Future<void> setRgb(int r, int g, int b) {
     _ledOn = true;
     _fixedPresetMode = true;
-    final rgb = [r & 0xFF, g & 0xFF, b & 0xFF];
+    final realNow = nearestRealColor(r, g, b);
     if (_ledLit &&
         _pendingColor == null &&
-        rgb[0] == _lastRgb[0] &&
-        rgb[1] == _lastRgb[1] &&
-        rgb[2] == _lastRgb[2]) {
+        _currentPresetSent == realNow.preset) {
       return Future<void>.value();
     }
-    _lastRgb = rgb;
-    final preset = nearestPreset(r, g, b);
+    // Solo hay 4 colores reales: todo pedido se mapea al
+    // alcanzable más cercano y se guarda ese, para que la UI,
+    // los shows y el heartbeat hablen del mismo color.
+    final real = nearestRealColor(r, g, b);
+    _lastRgb = [
+      (real.argb >> 16) & 0xFF,
+      (real.argb >> 8) & 0xFF,
+      real.argb & 0xFF,
+    ];
+    final preset = real.preset;
     _lastPreset = preset;
     _pendingColor = (preset: preset, r: r & 0xFF, g: g & 0xFF, b: b & 0xFF);
     final completer = _pendingColorCompleter ??= Completer<void>();
