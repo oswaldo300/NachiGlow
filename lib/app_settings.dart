@@ -36,8 +36,9 @@ class AppSettings extends ChangeNotifier {
   AppLanguage _language = AppLanguage.en;
   AppLanguage get language => _language;
 
-  bool _shareDiagnostics = false;
-  bool get shareDiagnostics => _shareDiagnostics;
+  /// Campanita al conectar (por defecto encendida).
+  bool _connectionSound = true;
+  bool get connectionSound => _connectionSound;
 
   bool _loaded = false;
   bool get loaded => _loaded;
@@ -48,8 +49,8 @@ class AppSettings extends ChangeNotifier {
   Color? get dynamicSeed => _dynamicSeed;
 
   static const _accentKey = 'app_accent';
-  static const _diagKey = 'share_diagnostics';
   static const _languageKey = 'app_language';
+  static const _connSoundKey = 'connection_sound';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -57,7 +58,7 @@ class AppSettings extends ChangeNotifier {
     for (final a in AppAccent.values) {
       if (a.name == name) _accent = a;
     }
-    _shareDiagnostics = prefs.getBool(_diagKey) ?? false;
+    _connectionSound = prefs.getBool(_connSoundKey) ?? true;
     final lang = prefs.getString(_languageKey);
     for (final l in AppLanguage.values) {
       if (l.name == lang) _language = l;
@@ -116,11 +117,11 @@ class AppSettings extends ChangeNotifier {
     await prefs.setString(_languageKey, language.name);
   }
 
-  Future<void> setShareDiagnostics(bool value) async {
-    _shareDiagnostics = value;
+  Future<void> setConnectionSound(bool value) async {
+    _connectionSound = value;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_diagKey, value);
+    await prefs.setBool(_connSoundKey, value);
   }
 
   /// Tema oscuro OLED con el acento elegido. Material You usa

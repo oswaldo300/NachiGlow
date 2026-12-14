@@ -260,11 +260,30 @@ class _ScanScreenState extends State<ScanScreen> {
                   _Banner(
                     state: ble.state,
                     onMenu: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => SettingsScreen(
+                      PageRouteBuilder(
+                        transitionDuration: const Duration(milliseconds: 300),
+                        reverseTransitionDuration:
+                            const Duration(milliseconds: 260),
+                        pageBuilder: (_, __, ___) => SettingsScreen(
                           settings: widget.settings,
                           ble: ble,
                         ),
+                        transitionsBuilder: (_, animation, __, child) {
+                          final slide = Tween<Offset>(
+                            begin: const Offset(0.18, 0),
+                            end: Offset.zero,
+                          ).animate(CurvedAnimation(
+                            parent: animation,
+                            curve: Curves.easeOutCubic,
+                          ));
+                          return SlideTransition(
+                            position: slide,
+                            child: FadeTransition(
+                              opacity: animation,
+                              child: child,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -467,22 +486,6 @@ class _ScanScreenState extends State<ScanScreen> {
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             IconButton(
-                              icon: const Icon(Icons.copy, size: 20),
-                              tooltip: tr('copyLog'),
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: ble.log.join('\n')),
-                                );
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(tr('logCopied')),
-                                    ),
-                                  );
-                                }
-                              },
-                            ),
-                            IconButton(
                               icon: const Icon(Icons.delete_outline, size: 20),
                               tooltip: tr('deleteLog'),
                               onPressed: ble.clearLog,
@@ -627,11 +630,20 @@ class _ConnectingOverlay extends StatelessWidget {
 
 /// Encabezado héroe: logo de letras sobre degradado carmesí
 /// profundo y negro, nombre de la app y píldora de estado.
-class _Banner extends StatelessWidget {
+class _Banner extends StatefulWidget {
   const _Banner({required this.state, required this.onMenu});
 
   final NachimbongState state;
-  final VoidCallback onMenu;
+  final Future<void> Function() onMenu;
+
+  @override
+  State<_Banner> createState() => _BannerState();
+}
+
+class _BannerState extends State<_Banner> {
+  bool _menuOpen = false;
+
+  NachimbongState get state => widget.state;
 
   String get _statusText => switch (state) {
         NachimbongState.scanning => tr('statusSearching'),
@@ -673,9 +685,24 @@ class _Banner extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
-            icon: const Icon(Icons.menu, color: Colors.white),
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              transitionBuilder: (child, animation) => RotationTransition(
+                turns: Tween<double>(begin: 0.75, end: 1.0).animate(animation),
+                child: FadeTransition(opacity: animation, child: child),
+              ),
+              child: Icon(
+                _menuOpen ? Icons.close : Icons.menu,
+                key: ValueKey(_menuOpen),
+                color: Colors.white,
+              ),
+            ),
             tooltip: tr('settings'),
-            onPressed: onMenu,
+            onPressed: () async {
+              setState(() => _menuOpen = true);
+              await widget.onMenu();
+              if (mounted) setState(() => _menuOpen = false);
+            },
           ),
           Expanded(
             child: Image.asset(

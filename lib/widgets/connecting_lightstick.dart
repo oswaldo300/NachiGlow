@@ -22,10 +22,15 @@ class ConnectingLightstick extends StatefulWidget {
     super.key,
     required this.state,
     this.version = 1,
+    this.soundEnabled = true,
   });
 
   final NachimbongState state;
   final int version;
+
+  /// Campanita de aceptación al llegar a conectado (solo en la
+  /// transición a control, no en cada intento de reconexión).
+  final bool soundEnabled;
 
   @override
   State<ConnectingLightstick> createState() => _ConnectingLightstickState();
@@ -44,7 +49,7 @@ class _ConnectingLightstickState extends State<ConnectingLightstick>
     if (widget.state == NachimbongState.connected &&
         old.state != NachimbongState.connected) {
       HapticFeedback.mediumImpact();
-      ConnectJingle.play();
+      if (widget.soundEnabled) ConnectJingle.play();
     }
   }
 

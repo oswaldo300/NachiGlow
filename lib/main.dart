@@ -8,6 +8,7 @@ import 'ble/nachimbong_ble.dart';
 import 'ble/saved_devices.dart';
 import 'screens/control_screen.dart';
 import 'screens/scan_screen.dart';
+import 'widgets/connect_jingle.dart';
 
 void main() {
   runApp(const NachimbongApp());
@@ -78,7 +79,7 @@ class _SplashScreenState extends State<SplashScreen>
       if (mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => HomePage(settings: widget.settings)),
+              builder: (_) => HomePage(settings: widget.settings)),
         );
       }
     });
@@ -201,7 +202,18 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  NachimbongState _prevBleState = NachimbongState.disconnected;
+
   void _onBleChange() {
+    // Campanita de aceptación: una sola vez al llegar a
+    // conectado (handshake completo, entrando a control),
+    // no en cada intento del ciclo de reconexión.
+    if (_ble.state == NachimbongState.connected &&
+        _prevBleState != NachimbongState.connected &&
+        widget.settings.connectionSound) {
+      ConnectJingle.play();
+    }
+    _prevBleState = _ble.state;
     if (mounted) setState(() {});
     _maybePromptSaveDevice();
   }

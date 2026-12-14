@@ -9,7 +9,6 @@ import 'nachimbong_ble.dart';
 
 /// Modos de luz estilo teclado gamer para el Nachimbong V1.
 enum LightMode {
-  fixed,
   gradient,
   rainbow,
   breathing,
@@ -35,7 +34,6 @@ String lightModeName(LightMode mode) => switch (mode) {
       LightMode.breathing => 'Respiración',
       LightMode.strobe => 'Flash',
       LightMode.gradient => 'Degradado / Secuencia',
-      LightMode.fixed => 'Fijo',
       LightMode.music => 'Música',
     };
 
@@ -98,11 +96,6 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick = 0;
 
     switch (mode) {
-      case LightMode.fixed:
-        // Un solo color, sin timer.
-        _sendRgb(baseColor);
-        notifyListeners();
-        return;
       case LightMode.music:
         try {
           ble.setShowActive(true);
@@ -176,7 +169,7 @@ class LightShowEngine extends ChangeNotifier {
   }
 
   void _onTick() {
-    if (activeMode == null || activeMode == LightMode.fixed) {
+    if (activeMode == null) {
       _timer?.cancel();
       _timer = null;
       return;
@@ -382,12 +375,9 @@ class LightShowEngine extends ChangeNotifier {
     // Directo al preset real, sin coalescencia de setRgb ni
     // espera de ACK: la coalescencia cancelaba colores del
     // show y la espera congelaba el timer (14 dic 2026).
-    final real =
-        NachimbongBle.nearestRealColor(c.red, c.green, c.blue);
+    final real = NachimbongBle.nearestRealColor(c.red, c.green, c.blue);
     ble.showPreset(real.preset);
   }
-
-
 
   void _sendOff() {
     // FF A2 00 FF vía showLedOff: la FF A2 FF de powerOff no

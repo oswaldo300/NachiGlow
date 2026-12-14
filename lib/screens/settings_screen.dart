@@ -95,189 +95,264 @@ class SettingsScreen extends StatelessWidget {
           SafeArea(
             child: ListenableBuilder(
               listenable: settings,
-              builder: (context, _) => ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back, color: Colors.white),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                      Text(
-                        tr('settings'),
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ],
+              // Al cambiar idioma, el contenido cruza con un
+              // fundido + leve desplazamiento en vez de saltar.
+              builder: (context, _) => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.015),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
                   ),
-                  const SizedBox(height: 18),
-                  _SettingsTitle(tr('language')),
-                  const SizedBox(height: 10),
-                  _SettingsCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                ),
+                child: ListView(
+                  key: ValueKey(settings.language),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
+                  children: [
+                    Row(
                       children: [
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            for (final lang in AppLanguage.values)
-                              ChoiceChip(
-                                label: Text('${lang.flag} ${lang.nativeName}'),
-                                selected: settings.language == lang,
-                                onSelected: (_) => settings.setLanguage(lang),
-                              ),
-                          ],
+                        IconButton(
+                          icon:
+                              const Icon(Icons.arrow_back, color: Colors.white),
+                          onPressed: () => Navigator.of(context).pop(),
                         ),
-                        const SizedBox(height: 12),
                         Text(
-                          tr('languageHint'),
-                          style: const TextStyle(
-                              color: Colors.white54, fontSize: 12.5),
+                          tr('settings'),
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.4,
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 26),
-                  _SettingsTitle(tr('theme')),
-                  const SizedBox(height: 10),
-                  _SettingsCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            for (final accent in AppAccent.values)
-                              ChoiceChip(
-                                label: Text(accent.label),
-                                selected: settings.accent == accent,
-                                avatar: accent == AppAccent.materialYou
-                                    ? const Icon(Icons.palette_outlined,
-                                        size: 18)
-                                    : CircleAvatar(
-                                        radius: 9,
-                                        backgroundColor: accent.seed,
-                                      ),
-                                onSelected: (_) async {
-                                  await settings.setAccent(accent);
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          accent == AppAccent.materialYou &&
-                                                  !settings.materialYouAvailable
-                                              ? 'Material You no está '
-                                                  'disponible en este '
-                                                  'teléfono; se usa '
-                                                  'el carmesí'
-                                              : 'Tema ${accent.label} '
-                                                  'aplicado',
-                                        ),
-                                        duration: const Duration(seconds: 2),
-                                      ),
-                                    );
-                                  }
-                                },
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          tr('themeHint'),
-                          style: const TextStyle(
-                              color: Colors.white54, fontSize: 12.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  _SettingsTitle(tr('errorsDiag')),
-                  const SizedBox(height: 10),
-                  _SettingsCard(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      children: [
-                        _SettingsTile(
-                          icon: Icons.mail_outline,
-                          title: tr('sendReport'),
-                          subtitle: 'Con el registro BLE en el '
-                              'mensaje, a oswaldomoreno300@'
-                              'protonmail.com',
-                          onTap: () => _reportByEmail(context),
-                        ),
-                        const _SettingsDivider(),
-                        _SettingsTile(
-                          icon: Icons.copy_outlined,
-                          title: tr('copyLog'),
-                          subtitle: '${ble.log.length} líneas',
-                          onTap: () => _copyLog(context),
-                        ),
-                        const _SettingsDivider(),
-                        _SettingsTile(
-                          icon: Icons.fact_check_outlined,
-                          title: tr('seatDiag'),
-                          subtitle: ble.state == NachimbongState.connected
-                              ? 'Solo lectura (concierto); el '
-                                  'resultado queda en el registro BLE'
-                              : 'Conecta el lightstick primero; '
-                                  'solo lectura (concierto)',
-                          onTap: () async {
-                            try {
-                              await ble.runSeatDiagnostic();
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Diagnóstico enviado: revisa '
-                                        'el registro BLE'),
+                    const SizedBox(height: 18),
+                    _SettingsTitle(tr('language')),
+                    const SizedBox(height: 10),
+                    _SettingsCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              for (final lang in AppLanguage.values)
+                                AnimatedScale(
+                                  scale: settings.language == lang ? 1.06 : 1.0,
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                  child: ChoiceChip(
+                                    label:
+                                        Text('${lang.flag} ${lang.nativeName}'),
+                                    selected: settings.language == lang,
+                                    onSelected: (_) =>
+                                        settings.setLanguage(lang),
                                   ),
-                                );
-                              }
-                            } catch (e) {
-                              if (context.mounted) {
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            tr('languageHint'),
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    _SettingsTitle(tr('theme')),
+                    const SizedBox(height: 10),
+                    _SettingsCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              for (final accent in AppAccent.values)
+                                ChoiceChip(
+                                  label: Text(accent.label),
+                                  selected: settings.accent == accent,
+                                  avatar: accent == AppAccent.materialYou
+                                      ? const Icon(Icons.palette_outlined,
+                                          size: 18)
+                                      : CircleAvatar(
+                                          radius: 9,
+                                          backgroundColor: accent.seed,
+                                        ),
+                                  onSelected: (_) async {
+                                    await settings.setAccent(accent);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            accent == AppAccent.materialYou &&
+                                                    !settings
+                                                        .materialYouAvailable
+                                                ? 'Material You no está '
+                                                    'disponible en este '
+                                                    'teléfono; se usa '
+                                                    'el carmesí'
+                                                : 'Tema ${accent.label} '
+                                                    'aplicado',
+                                          ),
+                                          duration: const Duration(seconds: 2),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            tr('themeHint'),
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    _SettingsCard(
+                      padding: EdgeInsets.zero,
+                      child: SwitchListTile(
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                        secondary: const Icon(Icons.music_note_outlined),
+                        title: Text(tr('connSound')),
+                        subtitle: Text(tr('connSoundHint')),
+                        value: settings.connectionSound,
+                        onChanged: settings.setConnectionSound,
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    _SettingsTitle(tr('errorsDiag')),
+                    const SizedBox(height: 10),
+                    _SettingsCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          _SettingsTile(
+                            icon: Icons.mail_outline,
+                            title: tr('sendReport'),
+                            subtitle: tr('describeProblem'),
+                            onTap: () => _reportByEmail(context),
+                          ),
+                          const _SettingsDivider(),
+                          _SettingsTile(
+                            icon: Icons.copy_outlined,
+                            title: tr('copyLog'),
+                            subtitle: '${ble.log.length} líneas',
+                            onTap: () => _copyLog(context),
+                          ),
+                          const _SettingsDivider(),
+                          _SettingsTile(
+                            icon: Icons.fact_check_outlined,
+                            title: tr('seatDiag'),
+                            subtitle: ble.state == NachimbongState.connected
+                                ? tr('seatDiagHint')
+                                : tr('seatDiagConnectFirst'),
+                            onTap: () async {
+                              if (ble.state != NachimbongState.connected) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Diagnóstico no corrió: $e'),
+                                    content: Text(tr('seatDiagConnectFirst')),
                                   ),
                                 );
+                                return;
                               }
-                            }
-                          },
-                        ),
-                        const _SettingsDivider(),
-                        SwitchListTile(
-                          contentPadding:
-                              EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                          title: Text(tr('shareData')),
-                          subtitle:
-                              const Text('Ayuda a mejorar la app cuando se '
-                                  'despliegue. Nunca se envía nada sin '
-                                  'tu permiso.'),
-                          value: settings.shareDiagnostics,
-                          onChanged: settings.setShareDiagnostics,
-                        ),
-                      ],
+                              showDialog<void>(
+                                context: context,
+                                barrierDismissible: false,
+                                builder: (_) => AlertDialog(
+                                  content: Row(
+                                    children: [
+                                      const CircularProgressIndicator(),
+                                      const SizedBox(width: 16),
+                                      Expanded(
+                                          child: Text(tr('seatDiagRunning'))),
+                                    ],
+                                  ),
+                                ),
+                              );
+                              List<
+                                  ({
+                                    String code,
+                                    bool responded,
+                                    String detail
+                                  })> results;
+                              try {
+                                results = await ble.runSeatDiagnostic();
+                              } catch (_) {
+                                results = const [];
+                              }
+                              if (!context.mounted) return;
+                              Navigator.of(context).pop(); // progreso
+                              final anyAnswered =
+                                  results.any((r) => r.responded);
+                              showDialog<void>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: Text(tr('seatDiag')),
+                                  content: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (final r in results)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 6),
+                                          child: Text(
+                                            '${r.code}: '
+                                            '${r.responded ? tr('seatDiagResponded') : tr('seatDiagNoResponse')}',
+                                          ),
+                                        ),
+                                      if (!anyAnswered) ...[
+                                        const SizedBox(height: 8),
+                                        Text(tr('seatDiagNone')),
+                                      ],
+                                    ],
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext).pop(),
+                                      child: Text(tr('close')),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 26),
-                  _SettingsTitle(tr('about')),
-                  const SizedBox(height: 10),
-                  _SettingsCard(
-                    padding: EdgeInsets.zero,
-                    child: _SettingsTile(
-                      icon: Icons.lightbulb_outline,
-                      title: 'NachiGlow',
-                      subtitle: tr('aboutText'),
+                    const SizedBox(height: 26),
+                    _SettingsTitle(tr('about')),
+                    const SizedBox(height: 10),
+                    _SettingsCard(
+                      padding: EdgeInsets.zero,
+                      child: _SettingsTile(
+                        icon: Icons.lightbulb_outline,
+                        title: 'NachiGlow',
+                        subtitle: tr('aboutText'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 52),
-                  const _Dedication(),
-                ],
+                    const SizedBox(height: 52),
+                    const _Dedication(),
+                  ],
+                ),
               ),
             ),
           ),
