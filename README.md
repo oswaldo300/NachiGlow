@@ -1,211 +1,185 @@
 <div align="center">
 
-<img src="assets/images/app_logo.png" alt="Logo de NachiGlow" width="160" />
+<img src="assets/images/app_logo.png" alt="NachiGlow logo" width="180" />
 
 # NachiGlow
 
-**Controla tu Nachimbong por Bluetooth, sin depender de la app oficial.**
+**Bring your Nachimbong V1 back to life over Bluetooth.**
 
-Una app Android en Flutter que revive el control de luces del lightstick
-de Stray Kids de primera generación: color libre, efectos, shows
-personalizados y modo música audio-reactivo, todo por BLE directo.
+A fan-made Android app built with Flutter that controls the first-generation
+Stray Kids lightstick directly over Bluetooth Low Energy — no servers,
+no accounts, no official app required.
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.22%2B-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Android](https://img.shields.io/badge/Android-Bluetooth%20LE-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
-[![Protocolo](https://img.shields.io/badge/BLE-protocolo%20V1-E0113A)](#cómo-funciona)
-[![Licencia](https://img.shields.io/badge/licencia-por%20definir-lightgrey)](#licencia)
+[![Protocol](https://img.shields.io/badge/BLE-V1%20protocol-E0113A)](#how-it-works)
+[![Status](https://img.shields.io/badge/status-first%20beta-FFC400)](#status)
 
 </div>
 
+> **Unofficial fan project.** NachiGlow is not affiliated with, endorsed by,
+> or supported by JYP Entertainment or Stray Kids. It is provided as-is,
+> with no official support. Use it at your own risk.
+
 ---
 
-## Qué hace
+## Why NachiGlow exists
 
-NachiGlow se conecta al **Nachimbong V1** por Bluetooth Low Energy y
-controla su luz en tiempo real. La app oficial de la V1 ya no controla
-las luces, pero el hardware sigue respondiendo: NachiGlow habla su
-protocolo directamente, sin servidores ni cuentas.
+The official app for the Nachimbong V1 no longer controls its lights, but
+the hardware still works. NachiGlow speaks the lightstick's BLE protocol
+directly, so a V1 that was left as a shelf decoration can glow again.
 
-- **V1:** soportado. Toca la tarjeta V1 en la pantalla principal para
-  buscar el lightstick y conectarte.
-- **V2:** planeado. Se muestra en la pasarela de la pantalla principal
-  como «Próximamente...», todavía sin conexión.
+- **V1:** supported.
+- **V2:** shown in the app for reference; control is not implemented yet.
 
-## Funciones
+## Features
 
-- **Color libre:** rueda de color con envío en vivo, 28 colores preset
-  del propio lightstick y brillo de 0 a 10.
-- **Orbe de encendido:** botón grande que brilla con el color actual;
-  tócalo para prender o apagar.
-- **Modos de efecto del lightstick:** Party, Therapy, Candle,
-  Two Color y Rainbow (comando A4 del firmware).
-- **Shows personalizados**, estilo teclado gamer: fijo, degradado,
-  arcoíris, respiración, estrobo y personalizado (2 a 4 colores, con
-  fundido o salto), con velocidad ajustable de 0.5x a 3x.
-- **Modo música:** el micrófono escucha el ritmo y la luz baila con
-  cada golpe; el brillo sigue el volumen.
-- **Conexión robusta:** emparejamiento idéntico al de la app oficial,
-  reconexión automática si el enlace se cae y keep-alive de batería.
-- **Registro BLE en vivo:** cada trama enviada y recibida en
-  hexadecimal, con botón para copiarlo y depurar cualquier falla.
-- **Diseño premium:** negro OLED puro, acentos carmesí y tarjetas de
-  cristal con transiciones suaves.
+- **4 real colors** — red, yellow, green and blue, the colors the V1
+  actually produces over normal BLE (see [Limitations](#limitations)).
+- **Color ring** with duo combinations (for example red + yellow,
+  green + blue) and a color-expand animation on every pick.
+- **Effects:** Party, Rainbow, Therapy (0.5x by default), Candle,
+  Breathing, Flash, Two Colors, Gradient, Rotations/Custom sequences
+  and Music mode that reacts to the beat through the microphone.
+  Long-press a mode to reorder the list; the order is saved.
+- **Saved lightsticks** with custom names and quick reconnect.
+- **5 languages** — Spanish, English, Brazilian Portuguese, Korean and
+  Japanese, each with its flag, saved automatically and applied live.
+  English is the default.
+- **Themes** — Crimson, Yellow, Green, Blue and Material You, with a
+  reveal animation from the card you tap.
+- **Battery estimate** by usage time (5 hours per set of batteries by
+  default, editable), because the lightstick's own battery readout
+  always reports 100%.
+- **Sleep timer** — fixed options or a custom duration in minutes and
+  seconds.
+- **Backup** — export and import your theme, language, mode order and
+  saved lightsticks as a JSON file.
+- **Built-in FAQ** (the **?** button in Settings) with connection steps
+  and common problems.
+- Connection animation with a Wii-style shake and chime, reconnecting
+  state with a reset hint, and a copyable BLE log in Settings for
+  error reports by email.
 
-## Cómo funciona
+## How to connect
 
-### Emparejamiento
+1. Put **fresh batteries** in the lightstick. This matters more than
+   anything else (see Troubleshooting).
+2. Open NachiGlow and tap the V1 lightstick.
+3. Tap your lightstick when it appears.
+4. The lightstick lights up in a verification color — tap that same
+   color on screen.
+5. You are connected. Pick colors and effects.
 
-NachiGlow sigue el mismo flujo que la app oficial:
+**Do not pair the lightstick in your phone's Bluetooth settings.**
+NachiGlow connects directly over BLE, so the lightstick will not show
+as "connected" in system settings. That is normal.
 
-1. Escaneo BLE buscando el dispositivo `Stray Kids Light Stick`.
-2. Conexión GATT, descubrimiento de servicios y activación de
-   notificaciones.
-3. Calentamiento **B4** (versión de firmware) y comando **B7**: el
-   lightstick responde con el PIN que tiene guardado.
-4. Si ya tiene PIN, se confirma directo con **AD** paso 2. Si no
-   tiene PIN, el lightstick prende de un color y hay que tocar en
-   pantalla el color que se vio (**verificación de color**); al
-   acertar se registra un PIN nuevo con AD paso 1 y se confirma con
-   AD paso 2.
-5. Al terminar, el lightstick se prende con el último color usado y
-   queda listo para controlar.
+## Build and run
 
-> **Importante:** el lightstick **no** debe estar vinculado desde los
-> ajustes de Bluetooth de Android. Si aparece ahí como vinculado,
-> desvincúlalo antes de conectar desde NachiGlow. El emparejamiento
-> es por PIN interno (AD), no por bonding de Android.
+Requirements: Flutter 3.22 or newer and an Android phone with
+Bluetooth LE.
 
-### Protocolo BLE (V1)
-
-Mapeado a partir del APK oficial 1.0.8. No es Nordic UART: la V1 usa
-su propio servicio y tramas `FF <opcode> <len> <payload...> FF`.
-
-| Elemento | Valor |
-| --- | --- |
-| Servicio | `87011111-ffcc-2222-0000-000000008888` |
-| RX (escribir, app → lightstick) | `000092a4-0000-1000-8000-00805f9b34fb` |
-| TX (notificar, lightstick → app) | `000092a5-0000-1000-8000-00805f9b34fb` |
-| Nombre anunciado | `Stray Kids Light Stick` |
-
-| Comando | Trama | Descripción |
-| --- | --- | --- |
-| Encender | `FF A5 02 <preset> 01 FF` | Prende con un color preset (0–27; el 0 es blanco) |
-| Apagar | `FF A2 FF` | Apaga el LED |
-| Brillo | `FF A3 01 <0–10> FF` | Nivel de brillo |
-| Modo de efecto | `FF A4 01 <modo> FF` | 1 Party, 2 Therapy, 4 Candle, 5 Two Color, 6 Rainbow |
-| Color preset | `FF A5 02 <0–27> 01 FF` | Color del catálogo interno |
-| Vista previa | `FF A5 02 <preset> 02 FF` | Color de la verificación al emparejar |
-| Color RGB directo | `FF A9 03 R G B FF` | Cualquier color, sin precursor |
-| Batería | `FF B2 00 FF` | Responde por notificación con la carga en el byte 3 |
-| Firmware | `FF B4 00 FF` / `FF B7 00 FF` | Versión; el B7 además trae el PIN guardado |
-| Registro AD | `FF AD 03 01 00 00 FF` | Paso 1: el lightstick genera un PIN |
-| Confirmación AD | `FF AD 03 02 <pin1> <pin2> FF` | Paso 2: confirma el PIN |
-
-Las respuestas llegan por notificación (en la práctica, por la
-característica `92a4`) con el mismo formato de trama. Todas las
-escrituras de NachiGlow salen serializadas por una cola, con registro
-hexadecimal de cada trama TX y RX.
-
-## Dispositivos soportados
-
-| Lightstick | Estado |
-| --- | --- |
-| Nachimbong V1 (Stray Kids Light Stick) | ✅ Soportado |
-| Nachimbong Ver. 2 | 🚧 Planeado |
-
-Solo Android por ahora; iOS no está probado.
-
-## Compilar y correr
-
-Requisitos:
-
-- **Flutter** 3.22 o superior (desarrollado con versiones recientes
-  de Flutter y Dart 3).
-- **JDK 17** para compilar Android (versiones más nuevas de Java
-  rompen el Gradle del proyecto). Si tienes varios JDK, apunta
-  Flutter al 17 con `flutter config --jdk-dir <ruta-al-jdk-17>`.
-- Un teléfono Android con Bluetooth prendido y el lightstick cerca.
-
-```powershell
+```bash
 git clone https://github.com/oswaldo300/NachiGlow.git
 cd NachiGlow
 flutter pub get
 flutter run
 ```
 
-La app pide permisos de Bluetooth y ubicación para escanear, y
-micrófono solo al activar el modo música.
+To regenerate the launcher icon after replacing
+`assets/images/app_logo.png` with a full-bleed logo:
 
-### Icono de la app
-
-El icono lanzador se genera desde el logo del proyecto:
-
-```powershell
-# Guardar el logo como assets/images/app_logo.png y correr:
+```bash
 dart run flutter_launcher_icons
 ```
 
-## Cómo probarla
+## Troubleshooting
 
-1. Desvincula el lightstick de los ajustes de Bluetooth de Android si
-   aparece vinculado.
-2. Prende el lightstick y abre la app.
-3. Toca la tarjeta **V1** para buscar; debe aparecer
-   «Stray Kids Light Stick».
-4. Tócalo para conectar. Si aparece la verificación de color, toca en
-   pantalla el color del que prendió el lightstick.
-5. Ya en la pantalla de control, mueve la rueda de color: la luz debe
-   seguirla en vivo.
-6. Si algo falla, abre **Ver registro BLE**, cópialo con el botón y
-   compártelo al reportar el problema: ahí se ven las tramas exactas.
+- **It disconnects on red or warm colors, or effects die after a few
+  seconds:** weak batteries. This is the number one cause, even if
+  the batteries "seem" new. One old battery mixed with new ones is
+  enough to drop the voltage exactly on the colors that draw the
+  most current.
+- **Stuck on solid red and the button does nothing:** remove the
+  batteries and put them back in to reset the lightstick. It has no
+  power button. Then reconnect; if you land back on the home screen,
+  tap your device again, and if the connection animation is still
+  showing, please wait.
+- **It does not appear in Bluetooth settings:** expected. Do not pair
+  it there; connect from inside NachiGlow.
+- **Orange looks yellow:** the orange-class preset is amber. It is
+  the most orange this lightstick produces over normal BLE, and it
+  looks more orange with fresh batteries in a dark room.
+- **Battery percentage looks wrong:** it is an estimate by usage
+  time, not a measurement. The lightstick always reports 100%.
 
-## Estructura del proyecto
+## Limitations
 
-```text
-lib/
-├── main.dart                  # Tema, splash y navegación
-├── ble/
-│   ├── nachimbong_ble.dart    # Servicio BLE: escaneo, handshake y comandos
-│   └── light_modes.dart       # Motor de shows y modo música
-└── screens/
-    ├── scan_screen.dart       # Inicio: pasarela V1/V2, escaneo y conexión
-    └── control_screen.dart    # Control: color, modos, shows y batería
-assets/
-└── images/                    # Logo de la app y logo de letras
-```
+- Only **4 real colors** — red, yellow, green and blue. Intermediate
+  colors from the ring round to the nearest of those four.
+- **No white.** The white preset collapses into the blue class and
+  can lock the lightstick, so the app never sends it.
+- **Native effects and "quick colors" do not respond** on this
+  firmware: the official A4 command is acknowledged but produces no
+  visible effect, so those options were removed instead of left
+  broken.
+- Brightness commands (A3) have no visible effect; Breathing is
+  therefore driven by the app in steps, not a smooth dimmer.
 
-## Roadmap
+## How it works
 
-- [ ] Soporte para Nachimbong Ver. 2
-- [ ] Fotos de producto locales con fondo transparente en la pasarela
-- [ ] Guardar colores y shows favoritos
-- [ ] Publicar APK en Releases
+NachiGlow talks to the V1's custom BLE service directly: color
+verification with a PIN handshake on first connection, preset color
+frames, a 4-second heartbeat that reapplies the current color, and
+automatic reconnection with backoff. Effects are generated by the app
+sending preset colors in sequence, since the firmware's native
+effects do not respond.
 
-## Límites conocidos
+## Status
 
-- El sync oficial de concierto pasa por el servidor del fabricante y
-  para conciertos nuevos solo se soporta la V2; NachiGlow controla la
-  luz por Bluetooth directo, sin sync de concierto.
-- Los colores preset de la pantalla son aproximados (el APK oficial
-  no trae sus valores RGB exactos).
-- Las fotos de la pasarela se cargan desde CDN de tiendas; sin
-  internet se muestra un marcador en su lugar.
+First beta. The core experience — connect, colors, effects, languages,
+themes — is working and tested live on a real Nachimbong V1. Expect
+rough edges, and please report problems from Settings with the BLE log
+attached.
 
-## Contribuir
+## Research notes: could the full color range be unlocked?
 
-Los issues y pull requests son bienvenidos. Para cambios de código,
-usa mensajes de commit en inglés con formato
-[Conventional Commits](https://www.conventionalcommits.org/)
-(`feat:`, `fix:`, `docs:`...), un commit por cambio. Si reportas una
-falla de conexión, incluye el registro BLE copiado desde la app.
+Everything below comes from live testing on a real V1 and from reading
+the decompiled official V1 app. It is documented here so other fans
+do not have to rediscover it.
 
-## Licencia
+- **Preset colors collapse into 4 classes.** The official table has
+  28 presets, but over normal BLE the lightstick only produces
+  `preset % 4` classes: blue, red, green and amber-yellow. That is
+  why intermediate colors round to those four, why the "orange"
+  preset lights green (same class as green) and amber is used
+  instead, and why white (preset 0) falls into the blue class.
+- **The working frame** is the A5 preset command with variant `02`
+  (the verification-preview variant). Variant `01` alone lights
+  nothing.
+- **Direct RGB (A9) is ignored** by the firmware: no response, no
+  color change.
+- **Native effects (A4)** — Party, Therapy, Candle, Two Color,
+  Rainbow — are acknowledged but produce no visible effect, exactly
+  as sent by the official app. The official "quick colors" feature
+  is the same A4 command.
+- **Concert/seat channel exists.** Read-only concert queries from the
+  official app were tested live: C3 did not respond, but **C6, C8
+  and CA responded with all-zero payloads** — the channel is alive,
+  but no seat or control data is stored on the lightstick.
+- **The untested hypothesis:** in a concert, the official system
+  writes seat/control data into the lightstick, and that state may
+  be what unlocks the full color range. The official app contains
+  seat-write commands, but **we have deliberately not tested them**:
+  there is no known way to erase that data afterwards, and we do
+  not want to risk leaving a lightstick in a broken state. If you
+  experiment with this, you do so at your own risk.
 
-Licencia por definir. Mientras tanto, el código se comparte para uso
-personal y estudio.
+---
 
-## Aviso
+<div align="center">
 
-NachiGlow es un proyecto de fans, sin afiliación con Stray Kids, JYP
-Entertainment ni el fabricante del lightstick. «Stray Kids» y
-«Nachimbong» son marcas de sus respectivos dueños.
+Made by a fan, for fans. Not affiliated with JYP Entertainment.
+
+</div>
