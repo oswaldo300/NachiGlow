@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'saved_devices.dart';
 
@@ -175,8 +176,84 @@ class NachimbongBle extends ChangeNotifier {
   List<ScanResult> _scanResults = [];
   List<ScanResult> get scanResults => List.unmodifiable(_scanResults);
 
+  /// Valor crudo 180f/2a19: en vivo siempre reporta 100% aun con
+  /// pilas muertas, así que solo queda en el registro BLE como no
+  /// confiable. La UI muestra la estimación por tiempo de uso.
   int? _batteryLevel;
   int? get batteryLevel => _batteryLevel;
+
+  /// Autonomía supuesta de un juego de pilas (3xAAA) con el LED
+  /// encendido: 6 horas. Es una estimación, no una medición.
+  static const int assumedBatterySeconds = 6 * 60 * 60;
+
+  /// Segundos acumulados conectado con LED encendido, persistidos
+  /// por MAC en SharedPreferences.
+  int _batteryUsageSeconds = 0;
+  String? _batteryUsageMac;
+  Timer? _batteryUsageTimer;
+
+  int get batteryUsageSeconds => _batteryUsageSeconds;
+  double get batteryUsageHours => _batteryUsageSeconds / 3600.0;
+
+  /// Porcentaje estimado según tiempo de uso acumulado.
+  int get batteryEstimatePercent =>
+      (100 * (1 - _batteryUsageSeconds / assumedBatterySeconds))
+          .round()
+          .clamp(0, 100);
+
+  bool get batteryEstimateLow => batteryEstimatePercent < 20;
+
+  String _batteryUsageKey(String mac) => 'battery_usage_seconds_$mac';
+
+  Future<void> _loadBatteryUsage() async {
+    final mac = connectedMac;
+    if (mac == null) return;
+    _batteryUsageMac = mac;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _batteryUsageSeconds = prefs.getInt(_batteryUsageKey(mac)) ?? 0;
+    } catch (_) {
+      _batteryUsageSeconds = 0;
+    }
+    _logLine('Batería estimada: $batteryEstimatePercent% '
+        '(${batteryUsageHours.toStringAsFixed(1)} h de uso acumulado, '
+        'suponiendo ~6 h por juego de pilas).');
+    notifyListeners();
+  }
+
+  Future<void> _persistBatteryUsage() async {
+    final mac = _batteryUsageMac;
+    if (mac == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_batteryUsageKey(mac), _batteryUsageSeconds);
+    } catch (_) {}
+  }
+
+  /// Cuenta tiempo solo conectado y con LED encendido.
+  void _startBatteryUsageTracking() {
+    _batteryUsageTimer?.cancel();
+    _batteryUsageTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_state != NachimbongState.connected || !_ledOn) return;
+      _batteryUsageSeconds += 30;
+      _persistBatteryUsage();
+      notifyListeners();
+    });
+  }
+
+  void _stopBatteryUsageTracking() {
+    _batteryUsageTimer?.cancel();
+    _batteryUsageTimer = null;
+    _persistBatteryUsage();
+  }
+
+  /// Pilas nuevas: reinicia el contador de uso de este lightstick.
+  Future<void> resetBatteryEstimate() async {
+    _batteryUsageSeconds = 0;
+    await _persistBatteryUsage();
+    _logLine('Batería estimada reiniciada (pilas nuevas).');
+    notifyListeners();
+  }
 
   final List<String> _log = [];
   List<String> get log => List.unmodifiable(_log);
@@ -542,6 +619,8 @@ class NachimbongBle extends ChangeNotifier {
 
     _setState(NachimbongState.connected);
     _logLine('¡Emparejado! Listo para controlar.');
+    await _loadBatteryUsage();
+    _startBatteryUsageTracking();
     _startKeepAlive();
   }
 
@@ -557,7 +636,7 @@ class NachimbongBle extends ChangeNotifier {
     void apply(List<int> value) {
       if (value.isEmpty) return;
       _batteryLevel = value.first.clamp(0, 100);
-      _logLine('Batería (180f): $_batteryLevel%');
+      _logLine('Batería (180f, no confiable): $_batteryLevel%');
       notifyListeners();
     }
 
@@ -1077,6 +1156,7 @@ class NachimbongBle extends ChangeNotifier {
   }
 
   Future<void> _cleanupConnection() async {
+    _stopBatteryUsageTracking();
     _stopKeepAlive();
     _cancelPendingRgb();
     _bufferedAdFrame = null;
@@ -1369,8 +1449,7 @@ class NachimbongBle extends ChangeNotifier {
       bool auditRx = false,
       Duration timeout = const Duration(seconds: 2)}) async {
     final rxBefore = _a5RxCount;
-    final acked = await _write(
-        [0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
+    final acked = await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF],
         timeout: timeout);
     if (auditRx) {
       // Color fijo desde el aro: dar 400 ms a la respuesta RX A5

@@ -489,17 +489,32 @@ const Map<String, List<String>> _strings = {
     '音楽モードではリズムを聞いて光を動かすためにマイク権限が必要です。アプリ設定で許可してください。'
   ],
   'batteryNote': [
-    'may not show the correct charge',
-    'puede no indicar la carga correctamente',
-    'pode não indicar a carga corretamente',
-    '올바른 충전량을 표시하지 않을 수 있습니다',
-    '正しい充電量を表示しない場合があります'
+    'estimate by usage time, assuming ~6 h per set of batteries',
+    'estimación por tiempo de uso, suponiendo ~6 h por juego de pilas',
+    'estimativa por tempo de uso, supondo ~6 h por jogo de baterias',
+    '사용 시간 기준 추정치, 배터리 세트당 약 6시간 가정',
+    '使用時間による推定、電池1セット約6時間想定'
   ],
   'battery': [
-    'Battery (beta)',
-    'Batería (beta)',
-    'Bateria (beta)',
-    '배터리 (베타)',
-    'バッテリー（ベータ）'
+    'Battery (estimate)',
+    'Batería (estimación)',
+    'Bateria (estimativa)',
+    '배터리 (추정치)',
+    'バッテリー（推定）'
+  ],
+  'batteryUsageHours': ['h of use', 'h de uso', 'h de uso', '시간 사용', '時間使用'],
+  'batteryNewBatteries': [
+    'New batteries',
+    'Pilas nuevas',
+    'Baterias novas',
+    '새 배터리',
+    '新しい電池'
+  ],
+  'batteryLowWarning': [
+    'Low estimate: put in fresh batteries, especially if it disconnects on warm colors.',
+    'Estimación baja: pon pilas nuevas, sobre todo si se desconecta con colores cálidos.',
+    'Estimativa baixa: coloque baterias novas, principalmente se desconectar com cores quentes.',
+    '추정치가 낮습니다: 새 배터리를 넣으세요. 특히 따뜻한 색상에서 끊기면요.',
+    '推定が低いです。新しい電池を入れてください。特に暖色で切れる場合。'
   ],
 };

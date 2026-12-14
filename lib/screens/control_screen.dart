@@ -690,20 +690,53 @@ class _ControlScreenState extends State<ControlScreen> {
                     const SizedBox(height: 22),
                     _GlassCard(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 6),
-                      child: Row(
+                          horizontal: 18, vertical: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.battery_std, color: Colors.white70),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              ble.batteryLevel == null
-                                  ? '${tr('battery')}: —'
-                                  : '${tr('battery')}: ${ble.batteryLevel}% · ${tr('batteryNote')}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
-                            ),
+                          Row(
+                            children: [
+                              Icon(
+                                ble.batteryEstimateLow
+                                    ? Icons.battery_alert
+                                    : Icons.battery_std,
+                                color: ble.batteryEstimateLow
+                                    ? Colors.orangeAccent
+                                    : Colors.white70,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '${tr('battery')}: '
+                                  '${ble.batteryEstimatePercent}% · '
+                                  '${ble.batteryUsageHours.toStringAsFixed(1)} '
+                                  '${tr('batteryUsageHours')}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => ble.resetBatteryEstimate(),
+                                child: Text(tr('batteryNewBatteries')),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 4),
+                          Text(
+                            tr('batteryNote'),
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 12),
+                          ),
+                          if (ble.batteryEstimateLow) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              tr('batteryLowWarning'),
+                              style: const TextStyle(
+                                  color: Colors.orangeAccent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ],
                         ],
                       ),
                     ),
