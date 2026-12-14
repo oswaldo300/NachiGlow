@@ -60,14 +60,14 @@ class LightShowEngine extends ChangeNotifier {
   List<Color?> sequenceColors = [Colors.green, Colors.blue, null, null];
 
   /// Exactamente 2 colores para Two Color.
-  List<Color> twoColors = [Colors.green, Colors.blue];
+  List<Color> twoColors = [Colors.red, Colors.blue];
 
   /// Sin uso: no hay fundido posible, todo es salto entre
   /// los 4 colores reales. Se conserva por compatibilidad.
   bool fade = false;
 
   /// Color base para respiración y estrobo.
-  Color baseColor = Colors.green;
+  Color baseColor = Colors.red;
 
   Timer? _timer;
 
@@ -80,6 +80,7 @@ class LightShowEngine extends ChangeNotifier {
   int _effectStep = 0; // paso/dirección del efecto en curso
   int _effectWait = 0; // ticks a esperar (Candle irregular)
   int _generation = 0; // invalida timers de efectos anteriores
+  DateTime _lastShowSendAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   static const _tick = Duration(milliseconds: 100);
 
@@ -132,13 +133,13 @@ class LightShowEngine extends ChangeNotifier {
       final names = sequenceColors
           .whereType<Color>()
           .map((c) =>
-              NachimbongBle.nearestStableShowColor(c.red, c.green, c.blue).name)
+              NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name)
           .join(' + ');
       ble.logEffect('Colores del efecto: $names');
     } else if (mode == LightMode.twoColor) {
       final names = twoColors
           .map((c) =>
-              NachimbongBle.nearestStableShowColor(c.red, c.green, c.blue).name)
+              NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name)
           .join(' + ');
       ble.logEffect('Colores del efecto: $names');
     }
@@ -150,7 +151,7 @@ class LightShowEngine extends ChangeNotifier {
     } else if (mode == LightMode.candle) {
       _strobeOn = true;
       _effectWait = 12;
-      _sendStableColor(0); // verde base de la vela fría
+      _sendRealColor(1); // naranja base de la vela
     } else if (mode != LightMode.breathing && mode != LightMode.strobe) {
       _sendRgb(baseColor);
     }
@@ -258,8 +259,8 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    _effectStep = (_effectStep + 1) % NachimbongBle.stableShowColors.length;
-    _sendStableColor(_effectStep);
+    _effectStep = (_effectStep + 1) % NachimbongBle.realColors.length;
+    _sendRealColor(_effectStep);
   }
 
   /// Arcoíris: recorre los 4 colores reales en orden, un paso
@@ -270,8 +271,8 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    _effectStep = (_effectStep + 1) % NachimbongBle.stableShowColors.length;
-    _sendStableColor(_effectStep);
+    _effectStep = (_effectStep + 1) % NachimbongBle.realColors.length;
+    _sendRealColor(_effectStep);
   }
 
   /// Party: colores reales al azar, rápido pero sin pasar de
@@ -283,10 +284,10 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick = 0;
     var next = _effectStep;
     while (next == _effectStep) {
-      next = _random.nextInt(NachimbongBle.stableShowColors.length);
+      next = _random.nextInt(NachimbongBle.realColors.length);
     }
     _effectStep = next;
-    _sendStableColor(next);
+    _sendRealColor(next);
   }
 
   /// Therapy: cambio lento entre los colores reales, un paso
@@ -297,8 +298,8 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick++;
     if (_dwellTick < every) return;
     _dwellTick = 0;
-    _effectStep = (_effectStep + 1) % NachimbongBle.stableShowColors.length;
-    _sendStableColor(_effectStep);
+    _effectStep = (_effectStep + 1) % NachimbongBle.realColors.length;
+    _sendRealColor(_effectStep);
   }
 
   /// Candle: vela de verdad, no flash. Naranja encendido
@@ -315,10 +316,7 @@ class LightShowEngine extends ChangeNotifier {
     _strobeOn = !_strobeOn;
     if (_strobeOn) {
       _effectWait = ((_random.nextInt(10) + 9) / speed).round().clamp(4, 40);
-      // Vela fría: parpadeo irregular verde/azul. El naranja
-      // en show bloqueaba el stick en vivo (14 dic 2026).
-      _effectStep = _random.nextInt(2) == 0 ? 0 : 3;
-      _sendStableColor(_effectStep);
+      _sendRealColor(1); // naranja
     } else {
       _effectWait = ((_random.nextInt(4) + 2) / speed).round().clamp(1, 12);
       _sendOff();
@@ -337,18 +335,27 @@ class LightShowEngine extends ChangeNotifier {
     _sendRgb(twoColors[_seqIndex]);
   }
 
-  /// Manda el color estable [index] de la paleta de shows
-  /// (solo familia azul/verde: los cálidos en show confirman
-  /// y el stick se cae ~1 s después, en vivo 14 dic 2026).
-  void _sendStableColor(int index) {
-    final c = NachimbongBle
-        .stableShowColors[index % NachimbongBle.stableShowColors.length];
-    ble.showPreset(c.preset);
+  /// Manda el color real [index] de NachimbongBle.realColors.
+  void _sendRealColor(int index) {
+    final c = NachimbongBle.realColors[index];
+    _sendRgb(Color(c.argb));
   }
 
   /// Manda un preset directo, sin coalescencia de setRgb:
   /// para Flash, donde el apagado cancelaba el color en espera.
+  bool _warmGate(int preset) {
+    // Pasos de show por cálidos: mínimo 2 s entre envíos.
+    if (!NachimbongBle.warmPresets.contains(preset)) return true;
+    final now = DateTime.now();
+    if (now.difference(_lastShowSendAt) < const Duration(seconds: 2)) {
+      return false;
+    }
+    _lastShowSendAt = now;
+    return true;
+  }
+
   void _sendPresetDirect(int preset) {
+    if (!_warmGate(preset)) return;
     ble.showPreset(preset);
   }
 
@@ -384,9 +391,9 @@ class LightShowEngine extends ChangeNotifier {
     _dwellTick = 0;
     _strobeOn = !_strobeOn;
     if (_strobeOn) {
-      final stable = NachimbongBle.nearestStableShowColor(
+      final real = NachimbongBle.nearestRealColor(
           baseColor.red, baseColor.green, baseColor.blue);
-      _sendPresetDirect(stable.preset);
+      _sendPresetDirect(real.preset);
     } else {
       _sendOff();
     }
@@ -399,12 +406,8 @@ class LightShowEngine extends ChangeNotifier {
     // espera de ACK: la coalescencia cancelaba colores del
     // show y la espera congelaba el timer (14 dic 2026).
     final real = NachimbongBle.nearestRealColor(c.red, c.green, c.blue);
-    final stable = NachimbongBle.nearestStableShowColor(c.red, c.green, c.blue);
-    if (NachimbongBle.warmPresets.contains(real.preset)) {
-      ble.logEffect('Show: ${real.name} es cálido y bloquea el '
-          'stick; se mapea a ${stable.name} estable.');
-    }
-    ble.showPreset(stable.preset);
+    if (!_warmGate(real.preset)) return;
+    ble.showPreset(real.preset);
   }
 
   void _sendOff() {
@@ -499,17 +502,30 @@ class MusicReactive extends ChangeNotifier {
       _sendRgb(c);
     }
 
-    // Sin A3: el brillo se ignora/bloquea en vivo; el nivel
-    // solo se muestra en la UI.
-    _lastBrightness = ((current + 55) / 50 * 10).round().clamp(2, 10);
+    // El brillo sigue el volumen.
+    final brightness = ((current + 55) / 50 * 10).round().clamp(2, 10);
+    if (brightness != _lastBrightness) {
+      _lastBrightness = brightness;
+      _sendBrightness(brightness);
+    }
   }
 
   Future<void> _sendRgb(Color c) async {
     if (_writing) return;
     _writing = true;
     try {
-      ble.showPreset(
-          NachimbongBle.nearestStableShowColor(c.red, c.green, c.blue).preset);
+      await ble.setRgb(c.red, c.green, c.blue);
+    } catch (_) {
+    } finally {
+      _writing = false;
+    }
+  }
+
+  Future<void> _sendBrightness(int level) async {
+    if (_writing) return;
+    _writing = true;
+    try {
+      await ble.setBrightness(level);
     } catch (_) {
     } finally {
       _writing = false;

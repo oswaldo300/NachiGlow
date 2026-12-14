@@ -65,8 +65,8 @@ class _ControlScreenState extends State<ControlScreen> {
 
   /// Exactamente 2 colores para Two Color.
   final List<Color> _twoColors = [
-    Color(NachimbongBle.stableShowColors[0].argb), // verde
-    Color(NachimbongBle.stableShowColors[3].argb), // azul
+    Color(NachimbongBle.realColors[0].argb), // rojo
+    Color(NachimbongBle.realColors[3].argb), // azul
   ];
 
   /// Mientras el dedo arrastra la rueda, la página no
@@ -528,7 +528,7 @@ class _ControlScreenState extends State<ControlScreen> {
                                         });
                                         final c = _sequenceColors[i];
                                         ble.logEffect('Secuencia ${i + 1}: '
-                                            '${c == null ? 'apagada' : NachimbongBle.nearestStableShowColor(c.red, c.green, c.blue).name}');
+                                            '${c == null ? 'apagada' : NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name}');
                                       },
                                     ),
                                   ),
@@ -553,20 +553,17 @@ class _ControlScreenState extends State<ControlScreen> {
                                       size: 46,
                                       selected: true,
                                       onTap: () {
-                                        final current = NachimbongBle
-                                            .nearestStableShowColor(
+                                        final current =
+                                            NachimbongBle.nearestRealColor(
                                                 _twoColors[i].red,
                                                 _twoColors[i].green,
                                                 _twoColors[i].blue);
-                                        final idx = NachimbongBle
-                                            .stableShowColors
+                                        final idx = NachimbongBle.realColors
                                             .indexOf(current);
-                                        final next =
-                                            NachimbongBle.stableShowColors[
-                                                (idx + 1) %
-                                                    NachimbongBle
-                                                        .stableShowColors
-                                                        .length];
+                                        final next = NachimbongBle.realColors[
+                                            (idx + 1) %
+                                                NachimbongBle
+                                                    .realColors.length];
                                         setState(() {
                                           _twoColors[i] = Color(next.argb);
                                           _engine.twoColors =
@@ -1236,18 +1233,15 @@ class _RedSlider extends StatelessWidget {
   }
 }
 
-/// Siguiente estado de una posición de secuencia: cicla la
-/// paleta estable de shows (azul/verde) y luego apagado.
-/// Los cálidos en show bloquean el stick en vivo.
+/// Siguiente estado de una posición de secuencia: cicla los
+/// 4 colores reales y luego apagado (null).
 Color? _nextSequenceColor(Color? current) {
-  if (current == null) {
-    return Color(NachimbongBle.stableShowColors[0].argb);
-  }
-  final stable = NachimbongBle.nearestStableShowColor(
-      current.red, current.green, current.blue);
-  final idx = NachimbongBle.stableShowColors.indexOf(stable);
-  if (idx >= NachimbongBle.stableShowColors.length - 1) return null;
-  return Color(NachimbongBle.stableShowColors[idx + 1].argb);
+  if (current == null) return Color(NachimbongBle.realColors[0].argb);
+  final real =
+      NachimbongBle.nearestRealColor(current.red, current.green, current.blue);
+  final idx = NachimbongBle.realColors.indexOf(real);
+  if (idx >= NachimbongBle.realColors.length - 1) return null;
+  return Color(NachimbongBle.realColors[idx + 1].argb);
 }
 
 class _SequenceDot extends StatelessWidget {
