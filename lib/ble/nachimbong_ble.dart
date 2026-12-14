@@ -263,6 +263,35 @@ class NachimbongBle extends ChangeNotifier {
   /// true mientras corre el ciclo de reconexión automática.
   bool _reconnecting = false;
 
+  /// La UI distingue reconexión (se perdió ya conectado) de la
+  /// conexión inicial: el overlay dice "Reconectando..." y
+  /// muestra el aviso de reinicio por baterías.
+  bool get isReconnecting => _reconnecting;
+
+  /// Intento actual del ciclo de reconexión (1-6) y su tope.
+  int _reconnectAttempt = 0;
+  int get reconnectAttempt => _reconnectAttempt;
+  static const int reconnectMaxAttempts = 6;
+
+  /// true cuando el ciclo de reconexión agotó sus intentos:
+  /// la UI deja de girar, muestra el aviso de reinicio en
+  /// grande y un botón de reintento manual. Nunca se queda
+  /// reintentando en bucle infinito.
+  bool _reconnectExhausted = false;
+  bool get reconnectExhausted => _reconnectExhausted;
+
+  /// Reintento manual tras agotar la reconexión automática
+  /// (p. ej. después de quitar y poner las baterías).
+  Future<void> retryReconnect() async {
+    final device = _device;
+    if (device == null || _connecting) return;
+    _reconnectExhausted = false;
+    _intentionalDisconnect = false;
+    _logLine('Reintento manual de reconexión pedido por el usuario.');
+    notifyListeners();
+    await _scheduleReconnect();
+  }
+
   /// Guardia de vuelo único: una sola conexión a la vez. Sin esto,
   /// tocar el dispositivo dos veces lanzaba dos flujos de conexión
   /// concurrentes (discoverServices y setNotifyValue repetidos en el
@@ -385,6 +414,8 @@ class NachimbongBle extends ChangeNotifier {
       _device = device;
       _intentionalDisconnect = false;
       _reconnecting = false;
+      _reconnectExhausted = false;
+      _reconnectAttempt = 0;
       _error = null;
       // Hasta 3 intentos: en vivo (14 dic 2026) el stick
       // rechazaba la conexión al instante con android-code 133
@@ -715,6 +746,9 @@ class NachimbongBle extends ChangeNotifier {
     final device = _device;
     if (device == null) return;
     _reconnecting = true;
+    _reconnectExhausted = false;
+    _reconnectAttempt = 0;
+    notifyListeners();
     _stopKeepAlive();
     const waits = [
       Duration(seconds: 1),
@@ -726,6 +760,8 @@ class NachimbongBle extends ChangeNotifier {
     ];
     for (var attempt = 1; attempt <= waits.length; attempt++) {
       if (_intentionalDisconnect) break;
+      _reconnectAttempt = attempt;
+      notifyListeners();
       _logLine('Desconexión detectada. Reintentando conexión en '
           '${waits[attempt - 1].inSeconds} s '
           '(intento $attempt de ${waits.length})...');
@@ -754,7 +790,10 @@ class NachimbongBle extends ChangeNotifier {
         _txChar = null;
         await _connectAndHandshake(device);
         _reconnecting = false;
+        _reconnectAttempt = 0;
+        _reconnectExhausted = false;
         _logLine('Reconexión exitosa.');
+        notifyListeners();
         return;
       } catch (e) {
         _logLine('Intento $attempt de reconexión falló: '
@@ -767,7 +806,12 @@ class NachimbongBle extends ChangeNotifier {
     }
     _reconnecting = false;
     if (!_intentionalDisconnect) {
-      _error = tr('connectFailed');
+      // Tope alcanzado: parar aquí. La UI muestra el aviso de
+      // reinicio (quitar baterías) y botón de reintento manual.
+      _reconnectExhausted = true;
+      _error = tr('stuckRedHint');
+      _logLine('Reconexión agotada tras ${waits.length} intentos; '
+          'se espera reintento manual.');
       _logLine('Error: $_error');
       await _cleanupConnection();
       _setState(NachimbongState.error);
@@ -1346,7 +1390,8 @@ class NachimbongBle extends ChangeNotifier {
   /// usa el último color en vez del 0: encender nunca debe dejar el
   /// stick en blanco salvo que el usuario haya elegido blanco.
   Future<bool> powerOn({int? preset}) async {
-    final p = preset ?? _lastPreset;
+    var p = preset ?? _lastPreset;
+    if (p == 0) p = 20; // blanco bloquea en vivo; azul es estable
     _lastPreset = p;
     _cancelPendingRgb();
     // Solo A5, sin A3 ni A9 después. Último byte del A5: la app
@@ -1469,9 +1514,10 @@ class NachimbongBle extends ChangeNotifier {
   /// Preset de la tabla real más cercano a un RGB, por distancia
   /// ponderada (el ojo pesa más el verde que el rojo y el azul).
   static int nearestPreset(int r, int g, int b) {
-    var best = 0;
+    var best = 10;
     var bestDistance = double.infinity;
     for (final preset in presets) {
+      if (preset.preset == 0) continue; // blanco bloquea en vivo
       final dr = r - ((preset.argb >> 16) & 0xFF);
       final dg = g - ((preset.argb >> 8) & 0xFF);
       final db = b - (preset.argb & 0xFF);
@@ -1539,6 +1585,11 @@ class NachimbongBle extends ChangeNotifier {
   /// Color preset del slider (índice 0-27). [rgb] es el color
   /// aproximado en pantalla, para reaplicarlo al encender.
   Future<void> setPreset(int index, {List<int>? rgb}) async {
+    if (index == 0) {
+      _logLine('Blanco (preset 0) no disponible: en vivo '
+          'bloquea el lightstick.');
+      return;
+    }
     _cancelPendingRgb();
     _lastPreset = index;
     if (rgb != null && rgb.length == 3) {
@@ -1801,6 +1852,13 @@ class NachimbongBle extends ChangeNotifier {
       bool hybrid = false,
       bool heartbeat = false,
       bool coalesce = false}) async {
+    // Blanco (preset 0) confirmado en vivo el 14 dic 2026: no
+    // prende blanco, mezcla/bloquea el stick. Nunca se manda.
+    if (preset == 0) {
+      _logLine('Preset 0 (blanco) no se manda: en vivo bloquea '
+          'el lightstick.');
+      return false;
+    }
     if (hybrid && variant == 0x01) {
       _logLine('→ A5 preset $preset variante 02+01');
       await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
