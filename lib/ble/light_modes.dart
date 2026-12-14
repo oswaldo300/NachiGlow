@@ -13,7 +13,8 @@ enum LightMode {
   gradient,
   rainbow,
   breathing,
-  strobe,
+  strobe, // Flash en la UI
+  rotations,
   custom,
   music,
   // Efectos antes nativos (A4): ahora los corre este motor con
@@ -31,6 +32,13 @@ String lightModeName(LightMode mode) => switch (mode) {
       LightMode.candle => 'Candle',
       LightMode.twoColor => 'Two Color',
       LightMode.rainbow => 'Rainbow',
+      LightMode.rotations => 'Rotaciones',
+      LightMode.breathing => 'Respiración',
+      LightMode.strobe => 'Flash',
+      LightMode.gradient => 'Degradado',
+      LightMode.fixed => 'Fijo',
+      LightMode.custom => 'Personalizado',
+      LightMode.music => 'Música',
       _ => mode.name,
     };
 
@@ -114,6 +122,7 @@ class LightShowEngine extends ChangeNotifier {
       case LightMode.rainbow:
       case LightMode.breathing:
       case LightMode.strobe:
+      case LightMode.rotations:
       case LightMode.custom:
       case LightMode.party:
       case LightMode.therapy:
@@ -175,6 +184,9 @@ class LightShowEngine extends ChangeNotifier {
       case LightMode.strobe:
         _tickStrobe();
         break;
+      case LightMode.rotations:
+        _tickRotations();
+        break;
       case LightMode.custom:
         _tickCustom();
         break;
@@ -195,14 +207,35 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-  /// Degradado: funde entre colors[0] y colors[1] con onda triangular.
-  /// Periodo base 4 s a 1x.
+  /// Degradado: funde SOLO entre colors[0] y colors[1], ida y
+  /// vuelta, por el camino corto de tono (HSV). Antes el lerp RGB
+  /// rojo->azul pasaba por morados y la cuantización a presets
+  /// dejaba ver como 4 colores; con A9 directo el fundido es
+  /// continuo entre los 2 elegidos. Periodo base 4 s a 1x.
   void _tickGradient() {
     if (colors.length < 2) return;
     _phase += 0.1 * speed / 4.0; // 0.1 s por tick
     if (_phase >= 1) _phase -= 1;
     final t = _phase < 0.5 ? _phase * 2 : 2 - _phase * 2;
-    final c = Color.lerp(colors[0], colors[1], t) ?? colors[0];
+    final a = HSVColor.fromColor(colors[0]);
+    final b = HSVColor.fromColor(colors[1]);
+    var dh = b.hue - a.hue;
+    if (dh > 180) dh -= 360;
+    if (dh < -180) dh += 360;
+    final c = HSVColor.fromAHSV(
+      1.0,
+      (a.hue + dh * t) % 360,
+      a.saturation + (b.saturation - a.saturation) * t,
+      a.value + (b.value - a.value) * t,
+    ).toColor();
+    _sendRgb(c);
+  }
+
+  /// Rotaciones: el tono gira continuo por todo el círculo,
+  /// una vuelta cada ~12 s a 1x (la velocidad la acorta).
+  void _tickRotations() {
+    _phase = (_phase + 3.0 * speed) % 360; // grados por tick
+    final c = HSVColor.fromAHSV(1.0, _phase, 0.95, 1.0).toColor();
     _sendRgb(c);
   }
 
@@ -290,14 +323,21 @@ class LightShowEngine extends ChangeNotifier {
     _sendRgb(Color(argb));
   }
 
-  /// Respiración: el brillo sube y baja (comando A3).
+  /// Respiración (Dimming): el color base sube y baja de
+  /// intensidad escalando su RGB y mandándolo por A9. Antes solo
+  /// mandaba A3 de brillo, que el firmware ignora, y por eso
+  /// nunca cambiaba ni a x3. Ciclo base ~4 s a 1x; la velocidad
+  /// multiplica el avance de fase en cada tick.
   void _tickBreathing() {
-    _phase += 0.25 * speed; // radianes por tick
-    final level = (5 + 5 * math.sin(_phase)).round().clamp(0, 10);
-    if (level != _lastBrightness) {
-      _lastBrightness = level;
-      _sendBrightness(level);
-    }
+    _phase += (2 * math.pi / 40) * speed; // 40 ticks = 4 s a 1x
+    final scale = 0.15 + 0.85 * (0.5 + 0.5 * math.sin(_phase));
+    final c = Color.fromARGB(
+      255,
+      (baseColor.red * scale).round().clamp(0, 255),
+      (baseColor.green * scale).round().clamp(0, 255),
+      (baseColor.blue * scale).round().clamp(0, 255),
+    );
+    _sendRgb(c);
   }
 
   /// Estrobo: alterna color y apagado. Máx 5 destellos/s (10 cmd/s).
