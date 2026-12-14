@@ -178,6 +178,20 @@ class AppSettings extends ChangeNotifier {
       ),
       listTileTheme: ListTileThemeData(iconColor: seed),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: seed),
+      // Avisos con el color del tema, nunca blancos planos.
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: seed,
+        contentTextStyle: const TextStyle(color: Colors.white),
+        actionTextColor: Colors.white,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      bannerTheme: MaterialBannerThemeData(
+        backgroundColor: seed.withValues(alpha: 0.92),
+        contentTextStyle: const TextStyle(color: Colors.white),
+      ),
       useMaterial3: true,
     );
   }
