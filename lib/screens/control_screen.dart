@@ -264,7 +264,7 @@ class _ControlScreenState extends State<ControlScreen> {
               const _SectionTitle('Brillo'),
               const SizedBox(height: 4),
               const Text(
-                'Brillo no confirmado en este lightstick',
+                'Comando oficial A3, en verificación en vivo',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -282,9 +282,11 @@ class _ControlScreenState extends State<ControlScreen> {
                         max: 10,
                         divisions: 10,
                         label: '${_brightness.toInt()}',
-                        // Deshabilitado: el A3 nunca tuvo efecto en
-                        // vivo y es sospechoso de las caídas.
-                        onChanged: null,
+                        onChanged: (v) =>
+                            setState(() => _brightness = v),
+                        onChangeEnd: (v) => ble
+                            .setBrightness(v.toInt())
+                            .catchError((_) {}),
                       ),
                     ),
                     const Icon(Icons.brightness_high,
@@ -304,121 +306,144 @@ class _ControlScreenState extends State<ControlScreen> {
               const _SectionTitle('Modos de efecto'),
               const SizedBox(height: 10),
               _GlassCard(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                child: Column(
                   children: [
-                    _Pill(
-                      label: 'Party',
-                      icon: Icons.celebration,
-                      selected: showMode == LightMode.party,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startShow(LightMode.party),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Party',
+                        icon: Icons.celebration,
+                        selected: showMode == LightMode.party,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.party),
+                      ),
+                      description: 'Fiesta: colores rápidos y saltos '
+                          'de tono al ritmo.',
                     ),
-                    _Pill(
-                      label: 'Therapy',
-                      icon: Icons.spa,
-                      selected: showMode == LightMode.therapy,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startShow(LightMode.therapy),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Therapy',
+                        icon: Icons.spa,
+                        selected: showMode == LightMode.therapy,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.therapy),
+                      ),
+                      description: 'Transiciones suaves y lentas, '
+                          'para relajarse.',
                     ),
-                    _Pill(
-                      label: 'Candle',
-                      icon: Icons.local_fire_department,
-                      selected: showMode == LightMode.candle,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startShow(LightMode.candle),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Candle',
+                        icon: Icons.local_fire_department,
+                        selected: showMode == LightMode.candle,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.candle),
+                      ),
+                      description: 'Parpadeo cálido tipo vela, '
+                          'brillo que respira.',
                     ),
-                    _Pill(
-                      label: 'Two Color',
-                      icon: Icons.gradient,
-                      selected: showMode == LightMode.twoColor,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startShow(LightMode.twoColor),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Two Color',
+                        icon: Icons.gradient,
+                        selected: showMode == LightMode.twoColor,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.twoColor),
+                      ),
+                      description: 'Alterna entre dos colores, '
+                          'ida y vuelta.',
                     ),
-                    _Pill(
-                      label: 'Rainbow',
-                      icon: Icons.waves,
-                      selected: showMode == LightMode.rainbow,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startShow(LightMode.rainbow),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Rainbow',
+                        icon: Icons.waves,
+                        selected: showMode == LightMode.rainbow,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startShow(LightMode.rainbow),
+                      ),
+                      description: 'Arcoíris continuo por todo '
+                          'el espectro.',
+                      last: true,
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 22),
-              const _SectionTitle('Modo autónomo (sin conexión)'),
-              const SizedBox(height: 6),
-              const Text(
-                'Manda el efecto nativo y desconecta a propósito: '
-                'sigue corriendo en el lightstick aunque se pierda '
-                'la conexión. Experimental.',
-                style: TextStyle(color: Colors.white54, fontSize: 13),
-              ),
-              const SizedBox(height: 10),
-              _GlassCard(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              _CollapsibleSection(
+                title: 'Modo autónomo (sin conexión)',
+                subtitle: 'Manda el efecto nativo y desconecta a '
+                    'propósito: sigue corriendo en el lightstick '
+                    'aunque se pierda la conexión. Experimental.',
+                child: Column(
                   children: [
-                    _Pill(
-                      label: 'Party',
-                      icon: Icons.celebration,
-                      selected: false,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startAutonomous(1, 'Party'),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Party',
+                        icon: Icons.celebration,
+                        selected: false,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startAutonomous(1, 'Party'),
+                      ),
+                      description: 'Fiesta: colores rápidos.',
                     ),
-                    _Pill(
-                      label: 'Therapy',
-                      icon: Icons.spa,
-                      selected: false,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startAutonomous(2, 'Therapy'),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Therapy',
+                        icon: Icons.spa,
+                        selected: false,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startAutonomous(2, 'Therapy'),
+                      ),
+                      description: 'Transiciones suaves.',
                     ),
-                    _Pill(
-                      label: 'Candle',
-                      icon: Icons.local_fire_department,
-                      selected: false,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startAutonomous(4, 'Candle'),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Candle',
+                        icon: Icons.local_fire_department,
+                        selected: false,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startAutonomous(4, 'Candle'),
+                      ),
+                      description: 'Parpadeo cálido tipo vela.',
                     ),
-                    _Pill(
-                      label: 'Two Color',
-                      icon: Icons.gradient,
-                      selected: false,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startAutonomous(5, 'Two Color'),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Two Color',
+                        icon: Icons.gradient,
+                        selected: false,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startAutonomous(5, 'Two Color'),
+                      ),
+                      description: 'Alterna dos colores.',
                     ),
-                    _Pill(
-                      label: 'Rainbow',
-                      icon: Icons.waves,
-                      selected: false,
-                      onTap: _busyAction != null
-                          ? null
-                          : () => _startAutonomous(6, 'Rainbow'),
+                    _EffectRow(
+                      pill: _Pill(
+                        label: 'Rainbow',
+                        icon: Icons.waves,
+                        selected: false,
+                        onTap: _busyAction != null
+                            ? null
+                            : () => _startAutonomous(6, 'Rainbow'),
+                      ),
+                      description: 'Arcoíris continuo.',
+                      last: true,
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 22),
-              const _SectionTitle('Modos de luz'),
-              const SizedBox(height: 6),
-              const Text(
-                'Shows como los teclados gamer: elige un modo y la app '
-                'manda los colores sola.',
-                style: TextStyle(color: Colors.white54, fontSize: 13),
-              ),
-              const SizedBox(height: 10),
-              _GlassCard(
+              _CollapsibleSection(
+                title: 'Modos de luz',
+                subtitle: 'Shows como los teclados gamer: elige un '
+                    'modo y la app manda los colores sola.',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -632,8 +657,10 @@ class _ControlScreenState extends State<ControlScreen> {
                     Expanded(
                       child: Text(
                         ble.batteryLevel == null
-                            ? 'Batería: —'
-                            : 'Batería: ${ble.batteryLevel}%',
+                            ? 'Batería (beta): —'
+                            : 'Batería (beta): ${ble.batteryLevel}% · '
+                                'puede no indicar la carga '
+                                'correctamente',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -885,6 +912,95 @@ class _Pill extends StatelessWidget {
   }
 }
 
+/// Fila de efecto: pastilla + explicación breve al lado.
+class _EffectRow extends StatelessWidget {
+  const _EffectRow({
+    required this.pill,
+    required this.description,
+    this.last = false,
+  });
+
+  final Widget pill;
+  final String description;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : 12),
+      child: Row(
+        children: [
+          SizedBox(width: 132, child: Align(
+            alignment: Alignment.centerLeft,
+            child: pill,
+          )),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              description,
+              style: const TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sección desplegable para no bajar tanto en la pantalla:
+/// título tocable que expande/colapsa su contenido.
+class _CollapsibleSection extends StatefulWidget {
+  const _CollapsibleSection({
+    required this.title,
+    required this.child,
+    this.subtitle,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget child;
+
+  @override
+  State<_CollapsibleSection> createState() => _CollapsibleSectionState();
+}
+
+class _CollapsibleSectionState extends State<_CollapsibleSection> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _open = !_open),
+          child: Row(
+            children: [
+              Expanded(child: _SectionTitle(widget.title)),
+              Icon(
+                _open ? Icons.expand_less : Icons.expand_more,
+                color: Colors.white54,
+              ),
+            ],
+          ),
+        ),
+        if (_open) ...[
+          if (widget.subtitle != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              widget.subtitle!,
+              style: const TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 10),
+          _GlassCard(child: widget.child),
+        ],
+      ],
+    );
+  }
+}
+
 /// Círculo de color con brillo y anillo de selección animado.
 class _GlossyDot extends StatelessWidget {
   const _GlossyDot({
@@ -951,6 +1067,7 @@ class _RedSlider extends StatelessWidget {
     required this.onChanged,
     this.divisions,
     this.label,
+    this.onChangeEnd,
   });
 
   final double value;
@@ -959,6 +1076,7 @@ class _RedSlider extends StatelessWidget {
   final int? divisions;
   final String? label;
   final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -978,6 +1096,7 @@ class _RedSlider extends StatelessWidget {
         divisions: divisions,
         label: label,
         onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
       ),
     );
   }
