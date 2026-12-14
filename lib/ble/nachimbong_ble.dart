@@ -1094,8 +1094,16 @@ class NachimbongBle extends ChangeNotifier {
     _ledOn = true;
     _fixedPresetMode = true;
     _currentPresetSent = p;
-    _logLine('→ Encender LED (preset $p, variante 01)');
-    await _sendPresetFrame(p);
+    _logLine('→ Encender LED (preset $p, variante 02+01 + A3)');
+    await _sendPresetFrame(p, hybrid: true);
+    // Secuencia oficial completa de doLedOn: tras el A5 va el A3
+    // de brillo (la oficial manda 10). Sin este paso el stick
+    // quedaba oscuro tras la verificación (probado 14 dic 2026:
+    // variante 01 sola no encendía nada). Nunca mandar 0 aquí:
+    // eso apagaría el LED recién encendido.
+    final brightness = _lastBrightness <= 0 ? 10 : _lastBrightness;
+    _logLine('→ Brillo $brightness (A3, secuencia doLedOn)');
+    await _write([0xFF, 0xA3, 0x01, brightness, 0xFF]);
   }
 
   /// Apaga el LED.
@@ -1171,13 +1179,13 @@ class NachimbongBle extends ChangeNotifier {
       _currentPresetSent = pending.preset;
       _logLine('→ RGB (${pending.r}, ${pending.g}, ${pending.b}) '
           '→ preset ${pending.preset} '
-          '(${presets[pending.preset].name}, variante 01)');
+          '(${presets[pending.preset].name}, variante 02+01)');
       // No esperar a que la escritura termine para liberar a la
       // rueda/el show: en vivo una escritura sin ack de GATT
       // atoraba la cola segundos y los TX salían tarde en ráfaga.
       // La trama queda encolada en serie y el completer se libera
       // ya; un fallo de escritura solo se registra.
-      _sendPresetFrame(pending.preset).catchError((Object e) {
+      _sendPresetFrame(pending.preset, hybrid: true).catchError((Object e) {
         _logLine('Escritura de color falló: $e');
         return false;
       });
@@ -1211,8 +1219,8 @@ class NachimbongBle extends ChangeNotifier {
     _currentPresetSent = index;
     // Variante 01 de color fijo, como doColor de la oficial.
     // La 02 es solo preview de verificación (ver powerOn).
-    _logLine('→ Color preset $index (variante 01)');
-    await _sendPresetFrame(index);
+    _logLine('→ Color preset $index (variante 02+01)');
+    await _sendPresetFrame(index, hybrid: true);
   }
 
   /// Brillo 0-10: comando A3 de la app oficial (doBrightness).
@@ -1291,8 +1299,20 @@ class NachimbongBle extends ChangeNotifier {
   /// preset en la sesión. Variante 01 = color fijo (oficial);
   /// variante 02 = solo preview de verificación, colapsa el
   /// color a preset % 4 (probado en vivo el 14 dic 2026).
+  ///
+  /// [hybrid] (cambios explícitos de color y encendido): manda
+  /// primero variante 02, que sí prende el LED, e inmediatamente
+  /// variante 01 con el mismo preset, para que el 01 recolore
+  /// sobre el LED ya encendido. Motivo: el 14 dic 2026 la
+  /// variante 01 sola, tras la verificación, no encendió nada
+  /// aunque todas las escrituras tuvieron ACK. El heartbeat NO
+  /// usa híbrido (repite solo 01) para no parpadear cada 4 s.
   Future<bool> _sendPresetFrame(int preset,
-      {int variant = 0x01, bool quiet = false}) async {
+      {int variant = 0x01, bool quiet = false, bool hybrid = false}) async {
+    if (hybrid && variant == 0x01) {
+      _logLine('→ A5 preset $preset variante 02+01');
+      await _write([0xFF, 0xA5, 0x02, preset & 0xFF, 0x02, 0xFF]);
+    }
     final acked =
         await _write([0xFF, 0xA5, 0x02, preset & 0xFF, variant, 0xFF]);
     final counts = _presetAckCounts[preset] ?? (ack: 0, sinAck: 0);
