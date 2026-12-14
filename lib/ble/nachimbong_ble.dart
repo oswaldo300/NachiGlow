@@ -290,6 +290,10 @@ class NachimbongBle extends ChangeNotifier {
   /// blanco). El encendido lo reaplica en vez de dejar blanco total.
   int _lastPreset = 20;
 
+  /// Color de la última verificación exitosa: es el color con
+  /// el que se entra al conectar, como antes.
+  int? _verificationPreset;
+
   /// Último brillo elegido en la UI (0-10). NO se manda: el A3
   /// nunca tuvo RX ni efecto visible en vivo y es sospechoso de
   /// las caídas ~11-12 s tras entrar a controles. Se guarda solo
@@ -517,15 +521,17 @@ class NachimbongBle extends ChangeNotifier {
       // su color sin que toque nada.
       // Nunca reaplicar rojo/naranja/ámbar al conectar o
       // reconectar: en vivo dejan el stick bloqueado en ese
-      // color y sin poder reconectar. Se restaura azul (20);
-      // el usuario puede elegir otro color ya conectado.
+      // color y sin poder reconectar. Se entra con el color
+      // de verificación; el usuario elige otro ya conectado.
       var restorePreset = _lastPreset;
       if (restorePreset == 1 || restorePreset == 2 || restorePreset == 3) {
-        _logLine('Estado restaurado: el último preset era '
-            '$restorePreset (${presets[restorePreset].name}); '
-            'no se reaplica al conectar para no bloquear el '
-            'stick, se restaura azul (20).');
-        restorePreset = 20;
+        // Se entra con el color de verificación, como antes;
+        // azul solo si nunca hubo verificación en esta sesión.
+        restorePreset = _verificationPreset ?? 20;
+        _logLine('Estado restaurado: el último preset era cálido '
+            'y no se reaplica al conectar para no bloquear el '
+            'stick; se entra con el color de verificación '
+            '($restorePreset, ${presets[restorePreset].name}).');
       }
       await powerOn(preset: restorePreset);
       if (_reconnecting) {
@@ -871,6 +877,7 @@ class NachimbongBle extends ChangeNotifier {
           'Color incorrecto. Prende el lightstick e inténtalo de nuevo.');
     }
 
+    _verificationPreset = target.preset;
     _setState(NachimbongState.handshaking);
     _logLine('Color correcto. Registrando PIN nuevo...');
     await Future.delayed(const Duration(seconds: 2));
