@@ -70,27 +70,6 @@ const Map<String, List<String>> _strings = {
     'BLE 로그가 복사되었습니다',
     'BLEログをコピーしました'
   ],
-  'seatDiag': [
-    'Concert color test (diagnostic)',
-    'Prueba de colores de concierto (diagnóstico)',
-    'Teste de cores de concerto (diagnóstico)',
-    '콘서트 색상 테스트 (진단)',
-    'コンサート色テスト（診断）'
-  ],
-  'seatDiagHint': [
-    'Read-only check: asks if the lightstick answers concert-system commands that could unlock full RGB colors. It does not change any color; results go to the BLE log.',
-    'Prueba de solo lectura: pregunta si el lightstick responde a los comandos del sistema de concierto que podrían desbloquear todos los colores RGB. No cambia ningún color; el resultado queda en el registro BLE.',
-    'Teste somente leitura: pergunta se o lightstick responde aos comandos do sistema de concerto que poderiam desbloquear todas as cores RGB. Não muda nenhuma cor; o resultado fica no registro BLE.',
-    '읽기 전용 확인: 전체 RGB 색상을 열 수 있는 콘서트 시스템 명령에 라이트스틱이 응답하는지 묻습니다. 색상은 바뀌지 않으며 결과는 BLE 로그에 남습니다.',
-    '読み取り専用チェック：フルRGBカラーを解放できるコンサートシステムのコマンドにライトスティックが応答するか確認します。色は変わらず、結果はBLEログに残ります。'
-  ],
-  'seatDiagConnectFirst': [
-    'Connect the lightstick first to run this test.',
-    'Conecta el lightstick primero para correr esta prueba.',
-    'Conecte o lightstick primeiro para rodar este teste.',
-    '이 테스트를 실행하려면 먼저 라이트스틱을 연결하세요.',
-    'このテストを実行するには先にライトスティックを接続してください。'
-  ],
   'connSound': [
     'Connection sound',
     'Sonido de conexión',
@@ -118,28 +97,6 @@ const Map<String, List<String>> _strings = {
     'Descreva seu problema com o máximo de detalhes possível.',
     '문제를 최대한 자세히 설명해 주세요.',
     '問題をできるだけ詳しく説明してください。'
-  ],
-  'seatDiagRunning': [
-    'Testing concert commands...',
-    'Probando comandos de concierto...',
-    'Testando comandos de concerto...',
-    '콘서트 명령 테스트 중...',
-    'コンサートコマンドをテスト中...'
-  ],
-  'seatDiagResponded': ['responded', 'respondió', 'respondeu', '응답함', '応答あり'],
-  'seatDiagNoResponse': [
-    'no response',
-    'sin respuesta',
-    'sem resposta',
-    '응답 없음',
-    '応答なし'
-  ],
-  'seatDiagNone': [
-    'The lightstick did not answer any concert command. That is a clear result: this unit does not expose concert data over Bluetooth.',
-    'El lightstick no respondió a ningún comando de concierto. Es un resultado claro: esta unidad no expone datos de concierto por Bluetooth.',
-    'O lightstick não respondeu a nenhum comando de concerto. É um resultado claro: esta unidade não expõe dados de concerto por Bluetooth.',
-    '라이트스틱이 어떤 콘서트 명령에도 응답하지 않았습니다. 명확한 결과입니다: 이 기기는 블루투스로 콘서트 데이터를 제공하지 않습니다.',
-    'ライトスティックはどのコンサートコマンドにも応答しませんでした。明確な結果です：この個体はBluetoothでコンサートデータを公開していません。'
   ],
   'close': ['Close', 'Cerrar', 'Fechar', '닫기', '閉じる'],
   'about': ['About', 'Acerca de', 'Sobre', '정보', '概要'],

@@ -76,69 +76,6 @@ class _ControlScreenState extends State<ControlScreen> {
 
   NachimbongBle get ble => widget.ble;
 
-  /// Prueba de colores de concierto desde la pantalla de
-  /// control (conectado): progreso + resultado por comando.
-  Future<void> _runConcertTest(BuildContext context) async {
-    if (ble.state != NachimbongState.connected) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr('seatDiagConnectFirst'))),
-      );
-      return;
-    }
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        content: Row(
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(width: 16),
-            Expanded(child: Text(tr('seatDiagRunning'))),
-          ],
-        ),
-      ),
-    );
-    List<({String code, bool responded, String detail})> results;
-    try {
-      results = await ble.runSeatDiagnostic();
-    } catch (_) {
-      results = const [];
-    }
-    if (!context.mounted) return;
-    Navigator.of(context).pop();
-    final anyAnswered = results.any((r) => r.responded);
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(tr('seatDiag')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final r in results)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '${r.code}: '
-                  '${r.responded ? tr('seatDiagResponded') : tr('seatDiagNoResponse')}',
-                ),
-              ),
-            if (!anyAnswered) ...[
-              const SizedBox(height: 8),
-              Text(tr('seatDiagNone')),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(tr('close')),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busyAction != null) return;
     setState(() => _busyAction = label);
@@ -768,23 +705,6 @@ class _ControlScreenState extends State<ControlScreen> {
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    // Prueba de colores de concierto también aquí:
-                    // en Ajustes no se puede abrir ya conectado.
-                    _GlassCard(
-                      padding: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: const Icon(Icons.fact_check_outlined,
-                            color: Colors.white70),
-                        title: Text(tr('seatDiag')),
-                        subtitle: Text(tr('seatDiagHint')),
-                        trailing: const Icon(Icons.chevron_right,
-                            color: Colors.white38),
-                        onTap: _busyAction != null
-                            ? null
-                            : () => _runConcertTest(context),
                       ),
                     ),
                   ],
