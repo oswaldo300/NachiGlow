@@ -518,7 +518,24 @@ class NachimbongBle extends ChangeNotifier {
       // powerOn reaplica el último preset del usuario: tras una
       // caída el stick vuelve a blanco, y esto lo regresa solo a
       // su color sin que toque nada.
-      await powerOn();
+      final acked = await powerOn();
+      if (!acked) {
+        // Primer A5 tras el handshake sin ACK: la sesión no quedó
+        // autorizada para color (en vivo, 14 dic 2026, confirmar
+        // un PIN recordado con el stick en PIN 0 0 daba
+        // resultado=1 pero el A5 quedaba SIN ACK y la conexión se
+        // caía a los ~7 s en bucle). No declarar éxito ni repetir
+        // con el mismo PIN: invalidarlo y forzar verificación de
+        // color completa en el siguiente intento.
+        _logLine('Primer A5 tras el handshake SIN ACK: la sesión no '
+            'quedó autorizada. PIN recordado invalidado; el '
+            'siguiente intento pedirá verificación de color.');
+        await _invalidateStoredPin();
+        _forceColorVerification = true;
+        throw Exception('El lightstick no aceptó el primer color '
+            'tras el handshake. Se invalidó el PIN recordado; '
+            'reconecta para hacer la verificación de color.');
+      }
       if (_reconnecting) {
         _logLine('Estado restaurado: preset $_lastPreset '
             '(${presets[_lastPreset].name}) reaplicado tras reconectar.');
@@ -807,47 +824,43 @@ class NachimbongBle extends ChangeNotifier {
       _logLine('Verificación de color forzada: se ignora el PIN guardado.');
     }
 
-    if (!forceVerification && (pin1 != 0 || pin2 != 0)) {
-      // Ya tiene PIN: confirmar directo con el PIN leído del B7.
+    // Condición exacta de la app oficial (ConnectActivity, casos
+    // B7): PIN guardado en la app vs PIN que reporta el stick.
+    // - Ambos 0 0 (case1): verificación de color + registro.
+    // - Iguales y no-cero (case2): confirmar directo (Lv4).
+    // - Stick 0 0 y app con PIN (case3): la oficial borra el PIN
+    //   de la app y va a verificación de color (Lv2). Confirmar
+    //   ese PIN viejo NO autoriza la sesión: en vivo (14 dic
+    //   2026) el AD paso 2 daba resultado=1 pero el primer A5
+    //   quedaba SIN ACK y la conexión se caía en bucle.
+    // - Stick con PIN y app sin PIN o distinto (case4/case5): la
+    //   oficial falla; aquí se hace verificación completa para
+    //   re-registrar en vez de dejar al usuario atorado.
+    final stored = await _storedPinForCurrentDevice();
+    final stickHasPin = pin1 != 0 || pin2 != 0;
+    if (!forceVerification && stickHasPin && stored != null &&
+        stored.$1 == pin1 && stored.$2 == pin2) {
       await Future.delayed(const Duration(seconds: 1));
-      _logLine('→ AD: confirmar PIN guardado');
+      _logLine('→ AD: confirmar PIN guardado (coincide con el stick)');
       await _sendAdAndWaitPaso([0xFF, 0xAD, 0x03, 0x02, pin1, pin2, 0xFF], 2);
       _logLine('Handshake AD completo.');
       await _rememberPin(pin1, pin2);
       return;
     }
-
-    if (!forceVerification) {
-      // El B7 leyó PIN 00 00: en vivo el stick no conserva el PIN
-      // entre desconexiones y pedía colores en cada conexión. Si
-      // este MAC ya tiene PIN recordado en la app, confirmar con
-      // ese PIN primero; solo si el stick lo rechaza o no responde
-      // se cae a la verificación de color.
-      final stored = await _storedPinForCurrentDevice();
-      if (stored != null) {
-        _logLine('PIN recordado para este lightstick: '
-            '${stored.$1} ${stored.$2}. Confirmando sin colores...');
-        try {
-          await Future.delayed(const Duration(seconds: 1));
-          _logLine('→ AD: confirmar PIN recordado');
-          await _sendAdAndWaitPaso(
-            [0xFF, 0xAD, 0x03, 0x02, stored.$1, stored.$2, 0xFF],
-            2,
-            timeout: const Duration(seconds: 5),
-          );
-          _logLine('Handshake AD completo con PIN recordado, '
-              'sin verificación de color.');
-          await _rememberPin(stored.$1, stored.$2);
-          return;
-        } catch (e) {
-          _logLine('El PIN recordado no sirvió '
-              '(${e.toString().replaceFirst('Exception: ', '')}). '
-              'Paso a verificación de color.');
-        }
-      }
+    if (!stickHasPin && stored != null) {
+      _logLine('El stick reporta PIN 0 0 pero la app recordaba '
+          '${stored.$1} ${stored.$2}: PIN recordado inválido, se '
+          'borra y se hace verificación de color (caso oficial).');
+      await _invalidateStoredPin();
+    } else if (stickHasPin && !forceVerification) {
+      _logLine(stored == null
+          ? 'El stick tiene PIN pero la app no lo conoce: '
+              'verificación de color y registro nuevo.'
+          : 'El PIN del stick no coincide con el recordado: '
+              'verificación de color y registro nuevo.');
     }
 
-    // Sin PIN: verificación de color, como la app oficial.
+    // Verificación de color + registro AD, como la app oficial.
     final target = colorChoices[Random().nextInt(colorChoices.length)];
     _lastPreset = target.preset;
     _lastRgb = [
@@ -925,6 +938,22 @@ class NachimbongBle extends ChangeNotifier {
       await store.savePin(mac, pin1, pin2);
     } catch (e) {
       _logLine('No se pudo recordar el PIN: $e');
+    }
+  }
+
+  /// Borra el PIN recordado (memoria y almacén): ya no sirve para
+  /// confirmar, la próxima conexión hace verificación completa.
+  Future<void> _invalidateStoredPin() async {
+    _lastPin1 = null;
+    _lastPin2 = null;
+    final store = _savedDevices;
+    final mac = connectedMac;
+    if (store == null || mac == null) return;
+    try {
+      if (!store.loaded) await store.load();
+      await store.clearPin(mac);
+    } catch (e) {
+      _logLine('No se pudo borrar el PIN recordado: $e');
     }
   }
 
@@ -1166,7 +1195,7 @@ class NachimbongBle extends ChangeNotifier {
   /// El preset 0 de la app oficial es blanco total, por eso aquí se
   /// usa el último color en vez del 0: encender nunca debe dejar el
   /// stick en blanco salvo que el usuario haya elegido blanco.
-  Future<void> powerOn({int? preset}) async {
+  Future<bool> powerOn({int? preset}) async {
     final p = preset ?? _lastPreset;
     _lastPreset = p;
     _cancelPendingRgb();
@@ -1190,7 +1219,7 @@ class NachimbongBle extends ChangeNotifier {
     }
     _ledLit = true;
     _logLine('→ Encender LED (preset $p: A5 variante 02)');
-    await _sendPresetFrame(p, variant: 0x02);
+    return _sendPresetFrame(p, variant: 0x02);
   }
 
   /// Apaga el LED.

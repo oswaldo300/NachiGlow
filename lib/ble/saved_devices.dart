@@ -21,11 +21,11 @@ class SavedLightstick {
   final String customName;
   final DateTime lastConnected;
 
-  /// PIN del handshake AD, recordado por MAC. En vivo el stick no
-  /// lo conserva entre desconexiones (el B7 vuelve a leer 00 00),
-  /// así que la app lo guarda para confirmar directo sin pedir la
-  /// verificación de color en cada conexión. Nulo en guardados
-  /// viejos o si aún no se conoce.
+  /// PIN del handshake AD, recordado por MAC. Solo sirve para
+  /// confirmar directo si el stick reporta ese mismo PIN no-cero
+  /// en el B7 (caso oficial); si el stick reporta 00 00, el PIN
+  /// recordado se invalida y toca verificación de color. Nulo en
+  /// guardados viejos o si aún no se conoce.
   final int? pin1;
   final int? pin2;
 
@@ -154,6 +154,18 @@ class SavedDevicesStore extends ChangeNotifier {
     if (existing == null) return;
     if (existing.pin1 == pin1 && existing.pin2 == pin2) return;
     await upsert(existing.copyWith(pin1: pin1, pin2: pin2));
+  }
+
+  /// Borra el PIN recordado de un guardado (el stick reportó
+  /// PIN 00 00 o la sesión no quedó autorizada).
+  Future<void> clearPin(String mac) async {
+    final existing = byMac(mac);
+    if (existing == null || !existing.hasPin) return;
+    await upsert(SavedLightstick(
+      mac: existing.mac,
+      customName: existing.customName,
+      lastConnected: existing.lastConnected,
+    ));
   }
 
   Future<void> rename(String mac, String customName) async {
