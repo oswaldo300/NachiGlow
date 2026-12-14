@@ -1162,6 +1162,46 @@ class NachimbongBle extends ChangeNotifier {
     await _write([0xFF, 0xA2, 0xFF]);
   }
 
+  /// Preset para el motor de shows: encola la trama A5 variante
+  /// 02 y regresa de inmediato, sin esperar el ACK de GATT. En
+  /// vivo (14 dic 2026) Flash/Respiración/Candle se quedaban
+  /// fijos: el motor esperaba cada escritura (hasta 2 s sin ACK
+  /// en presets cálidos) y su timer se congelaba con la guarda
+  /// anti-solape, así que el toggle encendido/apagado nunca
+  /// avanzaba a tiempo. La cola de escrituras ya serializa.
+  void showPreset(int preset) {
+    _cancelPendingRgb();
+    _ledOn = true;
+    _fixedPresetMode = true;
+    _currentPresetSent = preset;
+    _lastPreset = preset;
+    _ledLit = true;
+    _logLine('Show → preset $preset (${presets[preset].name}) '
+        'vía A5 variante 02');
+    _sendPresetFrame(preset, variant: 0x02, quiet: true)
+        .catchError((Object e) {
+      _logLine('Show: escritura de preset falló: $e');
+      return false;
+    });
+  }
+
+  /// Apagado para el parpadeo de los shows (Flash, Respiración,
+  /// Candle): trama FF A2 00 FF, la misma requestLedOff de la
+  /// app oficial en ConnectActivity, que en vivo sí apagó el
+  /// LED tras la verificación. La FF A2 FF de doLedOff no
+  /// apagaba en el parpadeo: el color se quedaba fijo. Regresa
+  /// de inmediato, sin esperar ACK, igual que showPreset.
+  void showLedOff() {
+    _cancelPendingRgb();
+    _ledLit = false;
+    _currentPresetSent = null;
+    _logLine('Show → apagar LED (FF A2 00 FF)');
+    _write([0xFF, 0xA2, 0x00, 0xFF]).catchError((Object e) {
+      _logLine('Show: apagado falló: $e');
+      return false;
+    });
+  }
+
   /// Color pedido por la rueda o un show (0-255 por canal).
   ///
   /// Vía principal: A9 RGB directo con el color exacto (doRGB de

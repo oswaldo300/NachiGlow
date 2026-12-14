@@ -136,6 +136,15 @@ class LightShowEngine extends ChangeNotifier {
     ble.setShowActive(true);
     ble.logEffect('Efecto ${lightModeName(mode)} iniciado '
         '(motor de presets, sin A4).');
+    if (mode == LightMode.gradient ||
+        mode == LightMode.twoColor ||
+        mode == LightMode.custom) {
+      final names = colors
+          .map((c) =>
+              NachimbongBle.nearestRealColor(c.red, c.green, c.blue).name)
+          .join(' + ');
+      ble.logEffect('Colores del efecto: $names');
+    }
     _timer = Timer.periodic(_tick, (_) => _onTick());
     notifyListeners();
   }
@@ -281,7 +290,6 @@ class LightShowEngine extends ChangeNotifier {
   /// y azul: por eso parecía Party. El A4 nativo 4 queda solo
   /// en modo autónomo, etiquetado como efecto del firmware.
   void _tickCandle() {
-    if (_writing) return;
     if (_effectWait > 0) {
       _effectWait--;
       return;
@@ -316,15 +324,8 @@ class LightShowEngine extends ChangeNotifier {
 
   /// Manda un preset directo, sin coalescencia de setRgb:
   /// para Flash, donde el apagado cancelaba el color en espera.
-  Future<void> _sendPresetDirect(int preset) async {
-    if (_writing) return;
-    _writing = true;
-    try {
-      await ble.setPreset(preset);
-    } catch (_) {
-    } finally {
-      _writing = false;
-    }
+  void _sendPresetDirect(int preset) {
+    ble.showPreset(preset);
   }
 
   /// Respiración (Dimming): pulso lento del color base,
@@ -333,7 +334,6 @@ class LightShowEngine extends ChangeNotifier {
   /// color solo salta entre 4), así que el pulso es on/off.
   /// Ciclo base ~4 s a 1x; x3 lo acelera de verdad.
   void _tickBreathing() {
-    if (_writing) return;
     _phase += (2 * math.pi / 40) * speed; // 40 ticks = 4 s a 1x
     final on = math.sin(_phase) > 0;
     if (on == _strobeOn) return;
@@ -353,7 +353,6 @@ class LightShowEngine extends ChangeNotifier {
   /// es 500 ms a 1x y ningún toggle se pierde mientras una
   /// escritura sigue en curso.
   void _tickStrobe() {
-    if (_writing) return;
     final every = (5 / speed).round().clamp(2, 20);
     _dwellTick++;
     if (_dwellTick < every) return;
@@ -386,16 +385,13 @@ class LightShowEngine extends ChangeNotifier {
 
   // ---------------- Escrituras BLE (con guarda anti-solape) ----------------
 
-  Future<void> _sendRgb(Color c) async {
-    if (_writing) return;
-    _writing = true;
-    try {
-      await ble.setRgb(c.red, c.green, c.blue);
-    } catch (_) {
-      // Si falla (p. ej. desconexión), el tick siguiente para el motor.
-    } finally {
-      _writing = false;
-    }
+  void _sendRgb(Color c) {
+    // Directo al preset real, sin coalescencia de setRgb ni
+    // espera de ACK: la coalescencia cancelaba colores del
+    // show y la espera congelaba el timer (14 dic 2026).
+    final real =
+        NachimbongBle.nearestRealColor(c.red, c.green, c.blue);
+    ble.showPreset(real.preset);
   }
 
   Future<void> _sendBrightness(int level) async {
@@ -409,15 +405,10 @@ class LightShowEngine extends ChangeNotifier {
     }
   }
 
-  Future<void> _sendOff() async {
-    if (_writing) return;
-    _writing = true;
-    try {
-      await ble.powerOff();
-    } catch (_) {
-    } finally {
-      _writing = false;
-    }
+  void _sendOff() {
+    // FF A2 00 FF vía showLedOff: la FF A2 FF de powerOff no
+    // apagaba en el parpadeo y el color se quedaba fijo.
+    ble.showLedOff();
   }
 
   @override
