@@ -147,6 +147,15 @@ class _ControlScreenState extends State<ControlScreen> {
     });
   }
 
+  /// Modo autónomo A4: manda el efecto nativo y desconecta a
+  /// propósito; el efecto sigue en el lightstick sin conexión.
+  Future<void> _startAutonomous(int mode, String name) async {
+    await _run('autonomo', () async {
+      await _engine.stop();
+      await ble.startAutonomousMode(mode, name);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final showMode = _engine.activeMode;
@@ -338,6 +347,64 @@ class _ControlScreenState extends State<ControlScreen> {
                       onTap: _busyAction != null
                           ? null
                           : () => _startShow(LightMode.rainbow),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              const _SectionTitle('Modo autónomo (sin conexión)'),
+              const SizedBox(height: 6),
+              const Text(
+                'Manda el efecto nativo y desconecta a propósito: '
+                'sigue corriendo en el lightstick aunque se pierda '
+                'la conexión. Experimental.',
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              _GlassCard(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _Pill(
+                      label: 'Party',
+                      icon: Icons.celebration,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _startAutonomous(1, 'Party'),
+                    ),
+                    _Pill(
+                      label: 'Therapy',
+                      icon: Icons.spa,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _startAutonomous(2, 'Therapy'),
+                    ),
+                    _Pill(
+                      label: 'Candle',
+                      icon: Icons.local_fire_department,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _startAutonomous(4, 'Candle'),
+                    ),
+                    _Pill(
+                      label: 'Two Color',
+                      icon: Icons.gradient,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _startAutonomous(5, 'Two Color'),
+                    ),
+                    _Pill(
+                      label: 'Rainbow',
+                      icon: Icons.waves,
+                      selected: false,
+                      onTap: _busyAction != null
+                          ? null
+                          : () => _startAutonomous(6, 'Rainbow'),
                     ),
                   ],
                 ),
