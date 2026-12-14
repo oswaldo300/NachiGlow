@@ -153,7 +153,7 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             const SizedBox(height: 32),
-            const SizedBox(
+            SizedBox(
               width: 120,
               child: LinearProgressIndicator(
                 color: kCrimson,

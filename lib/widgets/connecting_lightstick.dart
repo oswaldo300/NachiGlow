@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,15 +9,14 @@ import 'connect_jingle.dart';
 import 'lightstick_render.dart';
 
 /// Animación de conexión estilo Wii MotionPlus / AirTag: el
-/// lightstick gira e inclina hacia varios lados como
-/// buscando; conforme avanza la conexión se va centrando, y
-/// al conectar queda vertical, vibra y suena el jingle.
-/// Refleja estados reales del BLE:
-/// - scanning: balanceo amplio, como mirando a los lados
-/// - connecting/handshaking: balanceo corto, centrándose
-/// - verifyingColor: casi vertical, pulso suave
-/// - connected: vertical + haptic + sonido (una vez)
-/// - disconnected/error: quieto, ligeramente inclinado
+/// lightstick se balancea despacio de un lado a otro como
+/// buscando; conforme avanza la conexión el balanceo se va
+/// cerrando hasta quedar vertical, vibra y suena el jingle.
+///
+/// Suave a propósito: un solo balanceo senoidal lento
+/// (periodo 3.2 s) pivoteando desde la base del mango, y la
+/// amplitud se interpola entre estados en vez de saltar.
+/// Sin rebote vertical ni escala: eso lo hacía tembloroso.
 class ConnectingLightstick extends StatefulWidget {
   const ConnectingLightstick({
     super.key,
@@ -35,7 +35,7 @@ class _ConnectingLightstickState extends State<ConnectingLightstick>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1600),
+    duration: const Duration(milliseconds: 3200),
   )..repeat();
 
   @override
@@ -48,41 +48,59 @@ class _ConnectingLightstickState extends State<ConnectingLightstick>
     }
   }
 
+  Timer? _haptics;
+
+  @override
+  void initState() {
+    super.initState();
+    // Toquecitos hápticos al ritmo del balanceo mientras
+    // conecta, como el Wii MotionPlus buscando señal.
+    _haptics = Timer.periodic(const Duration(milliseconds: 800), (_) {
+      if (widget.state != NachimbongState.connected) {
+        HapticFeedback.selectionClick();
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _haptics?.cancel();
     _anim.dispose();
     super.dispose();
   }
 
-  /// Amplitud de inclinación (radianes) según el estado.
+  /// Amplitud de inclinación (radianes) según el estado:
+  /// buscando balanceo amplio, y se cierra al conectar.
   double get _amplitude => switch (widget.state) {
-        NachimbongState.scanning => 0.55,
-        NachimbongState.connecting => 0.28,
-        NachimbongState.handshaking => 0.16,
-        NachimbongState.verifyingColor => 0.07,
+        NachimbongState.scanning => 0.30,
+        NachimbongState.connecting => 0.17,
+        NachimbongState.handshaking => 0.09,
+        NachimbongState.verifyingColor => 0.035,
         NachimbongState.connected => 0.0,
-        _ => 0.12,
+        _ => 0.05,
       };
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (context, child) {
-        final t = _anim.value * 2 * math.pi;
-        final amp = _amplitude;
-        // Balanceo principal + cabeceo secundario desfasado,
-        // como si buscara señal mirando a los lados.
-        final tilt = amp * math.sin(t);
-        final sway = amp * 0.35 * math.sin(t * 0.5 + 1.2);
-        final bob = amp * 14 * math.sin(t * 2);
-        final scale = 1 + amp * 0.05 * math.sin(t * 2 + 0.6);
-        return Transform(
-          alignment: const Alignment(0, 0.55),
-          transform: Matrix4.identity()
-            ..translate(sway * 40, bob)
-            ..rotateZ(tilt)
-            ..scale(scale, scale),
+    // La amplitud se anima entre estados (900 ms, easeOut)
+    // para que el centrado se sienta continuo, no un salto.
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: _amplitude),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (context, amp, child) {
+        return AnimatedBuilder(
+          animation: _anim,
+          builder: (context, child) {
+            final tilt = amp * math.sin(_anim.value * 2 * math.pi);
+            return Transform.rotate(
+              angle: tilt,
+              // Pivote en la base del mango, como sostenerlo
+              // de abajo y mecerlo.
+              alignment: const Alignment(0, 0.92),
+              child: child,
+            );
+          },
           child: child,
         );
       },

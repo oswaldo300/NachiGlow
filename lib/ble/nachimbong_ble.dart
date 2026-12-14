@@ -85,7 +85,7 @@ class NachimbongBle extends ChangeNotifier {
   /// corridos (el "rojo" de pantalla prendía azul).
   static const List<ColorChoice> presets = [
     ColorChoice(0, 0xFFFFFFFF, 'Blanco'),
-    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
+    ColorChoice(1, 0xFFD90429, 'Rojo'),
     ColorChoice(2, 0xFFFF5B00, 'Naranja'),
     ColorChoice(3, 0xFFFF8B00, 'Ámbar'),
     ColorChoice(4, 0xFFFFC800, 'Amarillo dorado'),
@@ -117,7 +117,7 @@ class NachimbongBle extends ChangeNotifier {
   /// Colores de la verificación: subconjunto de [presets] con el
   /// color real de cada índice (el 3 es ámbar, no amarillo).
   static const List<ColorChoice> colorChoices = [
-    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
+    ColorChoice(1, 0xFFD90429, 'Rojo'),
     ColorChoice(3, 0xFFFF8B00, 'Ámbar'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul puro'),
@@ -133,7 +133,7 @@ class NachimbongBle extends ChangeNotifier {
   /// representativo de su clase y se pinta con el color que de
   /// verdad prende.
   static const List<ColorChoice> realColors = [
-    ColorChoice(1, 0xFFFF1E00, 'Rojo'),
+    ColorChoice(1, 0xFFD90429, 'Rojo'),
     ColorChoice(3, 0xFFFF6D00, 'Naranja'),
     ColorChoice(10, 0xFF00FF00, 'Verde'),
     ColorChoice(20, 0xFF0000FF, 'Azul'),

@@ -2,19 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Rojo carmesí del Nachimbong: el acento principal de la app.
-const Color kCrimson = Color(0xFFDC143C);
-const Color kCrimsonDeep = Color(0xFF8B0A24);
-const Color kCrimsonLight = Color(0xFFFF5C73);
+/// Rojo carmesí del Nachimbong: el acento por defecto.
+/// Son variables (no const) porque siguen en vivo al acento
+/// elegido en Configuraciones: AppSettings las actualiza al
+/// cargar y al cambiar el tema, y toda la UI que las usa se
+/// repinta sin reiniciar la app.
+Color kCrimson = const Color(0xFFDC143C);
+Color kCrimsonDeep = const Color(0xFF8B0A24);
+Color kCrimsonLight = const Color(0xFFFF5C73);
 
 /// Acentos elegibles en Configuraciones.
 enum AppAccent {
-  crimson('Carmesí Nachimbong', kCrimson),
+  crimson('Carmesí Nachimbong', Color(0xFFDC143C)),
   red('Rojo', Color(0xFFFF1E00)),
   orange('Naranja', Color(0xFFFF6D00)),
   green('Verde', Color(0xFF00C853)),
   blue('Azul', Color(0xFF2962FF)),
-  materialYou('Material You', kCrimson);
+  materialYou('Material You', Color(0xFFDC143C));
 
   const AppAccent(this.label, this.seed);
   final String label;
@@ -55,12 +59,37 @@ class AppSettings extends ChangeNotifier {
     } catch (_) {
       _dynamicSeed = null;
     }
+    _applyAccentGlobals();
     _loaded = true;
     notifyListeners();
   }
 
+  /// Color semilla efectivo del tema actual.
+  Color get seedColor => _accent == AppAccent.materialYou
+      ? (_dynamicSeed ?? const Color(0xFFDC143C))
+      : _accent.seed;
+
+  bool get materialYouAvailable => _dynamicSeed != null;
+
+  void _applyAccentGlobals() {
+    final seed = seedColor;
+    kCrimson = seed;
+    kCrimsonDeep = Color.lerp(seed, Colors.black, 0.38)!;
+    kCrimsonLight = Color.lerp(seed, Colors.white, 0.35)!;
+  }
+
   Future<void> setAccent(AppAccent accent) async {
     _accent = accent;
+    if (accent == AppAccent.materialYou && _dynamicSeed == null) {
+      try {
+        const channel = MethodChannel('nachiglow/dynamic_color');
+        final argb = await channel.invokeMethod<int>('getAccent');
+        if (argb != null) _dynamicSeed = Color(argb);
+      } catch (_) {
+        _dynamicSeed = null;
+      }
+    }
+    _applyAccentGlobals();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_accentKey, accent.name);
@@ -77,9 +106,7 @@ class AppSettings extends ChangeNotifier {
   /// el acento dinámico del sistema como semilla si el
   /// teléfono lo expone (Android 12+); si no, cae al carmesí.
   ThemeData theme() {
-    final seed = _accent == AppAccent.materialYou
-        ? (_dynamicSeed ?? kCrimson)
-        : _accent.seed;
+    final seed = seedColor;
     final scheme = ColorScheme.fromSeed(
       seedColor: seed,
       brightness: Brightness.dark,
@@ -111,6 +138,25 @@ class AppSettings extends ChangeNotifier {
           padding: const EdgeInsets.symmetric(vertical: 14),
         ),
       ),
+      chipTheme: ChipThemeData(
+        selectedColor: seed.withValues(alpha: 0.28),
+        checkmarkColor: seed,
+        side: BorderSide(color: seed.withValues(alpha: 0.45)),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? seed
+              : Colors.white54,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? seed.withValues(alpha: 0.4)
+              : Colors.white12,
+        ),
+      ),
+      listTileTheme: ListTileThemeData(iconColor: seed),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: seed),
       useMaterial3: true,
     );
   }

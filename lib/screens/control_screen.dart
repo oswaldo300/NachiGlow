@@ -5,13 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../app_settings.dart';
 import '../ble/light_modes.dart';
 import '../ble/nachimbong_ble.dart';
 
 /// Carmesí del logo de NachiGlow, el acento de toda la app.
-const Color _red = Color(0xFFDC143C);
-const Color _redDeep = Color(0xFF8B0A24);
-const Color _redLight = Color(0xFFFF5C73);
+Color get _red => kCrimson;
+Color get _redDeep => kCrimsonDeep;
+Color get _redLight => kCrimsonLight;
 
 /// Pantalla de control del Nachimbong V1 ya conectado.
 ///
@@ -256,50 +257,6 @@ class _ControlScreenState extends State<ControlScreen> {
                           await _engine.start(LightMode.gradient);
                         });
                       },
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (final choice in NachimbongBle.realColors)
-                          Column(
-                            children: [
-                              _GlossyDot(
-                                color: Color(choice.argb),
-                                size: 44,
-                                selected: _selectedPreset == choice.preset,
-                                onTap: _busyAction != null
-                                    ? null
-                                    : () => _run('color preset', () async {
-                                          await _engine.stop();
-                                          final c = Color(choice.argb);
-                                          await ble.setPreset(choice.preset,
-                                              rgb: [c.red, c.green, c.blue]);
-                                          setState(() {
-                                            _color = c;
-                                            _isOn = true;
-                                            _selectedPreset = choice.preset;
-                                            _duo = null;
-                                          });
-                                        }),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                choice.name,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: _selectedPreset == choice.preset
-                                      ? Colors.white
-                                      : Colors.white54,
-                                  fontWeight:
-                                      _selectedPreset == choice.preset
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
                     ),
                   ],
                 ),
@@ -547,7 +504,7 @@ class _ControlScreenState extends State<ControlScreen> {
                               Container(
                                 width: 10,
                                 height: 10,
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                   color: _red,
                                   shape: BoxShape.circle,
                                 ),
@@ -762,7 +719,7 @@ class _Header extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.bluetooth_connected,
+                    Icon(Icons.bluetooth_connected,
                         size: 15, color: _redLight),
                     const SizedBox(width: 6),
                     Flexible(
@@ -919,7 +876,7 @@ class _Pill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         decoration: BoxDecoration(
           gradient: selected
-              ? const LinearGradient(colors: [_redLight, _red, _redDeep])
+              ? LinearGradient(colors: [_redLight, _red, _redDeep])
               : null,
           color: selected ? null : Colors.white.withOpacity(0.05),
           borderRadius: BorderRadius.circular(999),
@@ -1360,12 +1317,16 @@ class _ColorRingState extends State<_ColorRing> {
     final label = duo != null
         ? '${duo.$1.name} + ${duo.$2.name}'
         : (current?.name ?? 'Desliza o toca');
-    return GestureDetector(
-      onTapDown: (d) => _updateAngle(d.localPosition),
-      onTapUp: (_) => _commit(),
-      onPanStart: (d) => _updateAngle(d.localPosition),
-      onPanUpdate: (d) => _updateAngle(d.localPosition),
-      onPanEnd: (_) => _commit(),
+    // Listener (no GestureDetector): el arrastre continuo no
+    // compite en la arena de gestos con el scroll de la
+    // pantalla, así el indicador sigue el dedo en tiempo
+    // real alrededor de todo el aro.
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (d) => _updateAngle(d.localPosition),
+      onPointerMove: (d) => _updateAngle(d.localPosition),
+      onPointerUp: (_) => _commit(),
+      onPointerCancel: (_) => _commit(),
       child: SizedBox(
         width: _size,
         height: _size,
@@ -1434,34 +1395,38 @@ class _ColorRingPainter extends CustomPainter {
     final rect = Rect.fromCircle(center: center, radius: radius);
     final colors = [for (final c in choices) Color(c.argb)];
 
-    // Aro con degradado suave tipo rueda V2: el color fluye
-    // rojo -> naranja -> verde -> azul y cierra el círculo,
-    // pero cada cacho (cuadrante) sigue mandando solo su
-    // color real al tocarlo. Los stops van en el centro de
-    // cada cuadrante, desde arriba en sentido horario.
-    final seam = Color.lerp(colors.last, colors.first, 0.5)!;
-    final gradient = SweepGradient(
-      startAngle: -math.pi / 2,
-      endAngle: -math.pi / 2 + 2 * math.pi,
-      colors: [seam, colors[0], colors[1], colors[2], colors[3], seam],
-      stops: const [0.0, 0.125, 0.375, 0.625, 0.875, 1.0],
-    );
-
-    // Resplandor suave detrás del aro.
-    final glowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke + 14
-      ..shader = gradient.createShader(rect)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18)
-      ..color = Colors.white.withOpacity(0.35);
-    canvas.drawCircle(center, radius, glowPaint);
-
-    // Aro principal con el degradado.
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..shader = gradient.createShader(rect);
-    canvas.drawCircle(center, radius, ringPaint);
+    // Segmentos sólidos por cuadrante, sin degradado entre
+    // colores: el degradado azul->rojo se veía morado. Cada
+    // segmento es el color real que manda el lightstick,
+    // con una rendija oscura entre vecinos.
+    final sweep = 2 * math.pi / choices.length;
+    for (var i = 0; i < choices.length; i++) {
+      final segPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.butt
+        ..color = colors[i];
+      canvas.drawArc(
+        rect,
+        -math.pi / 2 + i * sweep + 0.035,
+        sweep - 0.07,
+        false,
+        segPaint,
+      );
+      // Resplandor del segmento.
+      final segGlow = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke + 12
+        ..color = colors[i].withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16);
+      canvas.drawArc(
+        rect,
+        -math.pi / 2 + i * sweep + 0.035,
+        sweep - 0.07,
+        false,
+        segGlow,
+      );
+    }
 
     // Brillo superior: arco blanco translúcido para volumen.
     final glossPaint = Paint()
@@ -1479,7 +1444,6 @@ class _ColorRingPainter extends CustomPainter {
 
     // Segmento seleccionado: arco más grueso y luminoso sobre
     // su cuadrante, con borde blanco fino.
-    final sweep = 2 * math.pi / choices.length;
     for (var i = 0; i < choices.length; i++) {
       if (choices[i].preset != selected) continue;
       final selPaint = Paint()

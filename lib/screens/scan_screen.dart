@@ -235,7 +235,7 @@ class _ScanScreenState extends State<ScanScreen> {
               decoration: BoxDecoration(
                 gradient: RadialGradient(
                   colors: [
-                    const Color(0xFFDC143C).withOpacity(0.20),
+                    kCrimson.withOpacity(0.20),
                     const Color(0xFF2A050B).withOpacity(0.10),
                     Colors.transparent,
                   ],
@@ -314,7 +314,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           height: 8,
                           decoration: BoxDecoration(
                             color: _page == i
-                                ? const Color(0xFFDC143C)
+                                ? kCrimson
                                 : Colors.white24,
                             borderRadius: BorderRadius.circular(4),
                           ),
@@ -338,8 +338,8 @@ class _ScanScreenState extends State<ScanScreen> {
                             label: const Text('Dar permisos de Bluetooth'),
                           ),
                         if (isScanning || isBusy) ...[
-                          const LinearProgressIndicator(
-                            color: Color(0xFFDC143C),
+                          LinearProgressIndicator(
+                            color: kCrimson,
                             backgroundColor: Colors.white12,
                           ),
                           const SizedBox(height: 8),
@@ -409,7 +409,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           const SizedBox(height: 12),
                           Text(
                             ble.error!,
-                            style: const TextStyle(color: Color(0xFFFF5C73)),
+                            style: TextStyle(color: kCrimsonLight),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -570,7 +570,7 @@ class _ScanScreenState extends State<ScanScreen> {
                         ),
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(
-                          color: const Color(0xFFDC143C).withOpacity(0.22),
+                          color: kCrimson.withOpacity(0.22),
                         ),
                       ),
                       child: ble.log.isEmpty
@@ -628,114 +628,58 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Banner real de punta a punta: sin márgenes laterales,
-    // solo esquinas inferiores redondeadas.
+    // Banner compacto de punta a punta: hamburguesa, logo
+    // protagonista y estado, en una sola fila baja.
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(8, 10, 20, 20),
+      padding: const EdgeInsets.fromLTRB(4, 6, 16, 10),
       decoration: BoxDecoration(
         borderRadius:
-            const BorderRadius.vertical(bottom: Radius.circular(32)),
-        gradient: const LinearGradient(
+            const BorderRadius.vertical(bottom: Radius.circular(24)),
+        gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF2A050B), Color(0xFF1A0308), Colors.black],
+          colors: [
+            Color.lerp(kCrimson, Colors.black, 0.82)!,
+            Colors.black,
+          ],
         ),
-        border: Border.all(
-          color: const Color(0xFFDC143C).withOpacity(0.35),
+        border: Border(
+          bottom: BorderSide(color: kCrimson.withValues(alpha: 0.35)),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFDC143C).withOpacity(0.28),
-            blurRadius: 36,
-            spreadRadius: 1,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.menu, color: Colors.white),
-                tooltip: 'Configuraciones',
-                onPressed: onMenu,
+          IconButton(
+            icon: const Icon(Icons.menu, color: Colors.white),
+            tooltip: 'Configuraciones',
+            onPressed: onMenu,
+          ),
+          Expanded(
+            child: Image.asset(
+              'assets/images/stray_kids_logo_white.png',
+              height: 44,
+              alignment: Alignment.centerLeft,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) => Text(
+                'STRAY KIDS',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 3,
+                  color: kCrimsonLight,
+                ),
               ),
-            ],
-          ),
-          // Logo de letras en blanco sobre el fondo oscuro. Si el
-          // archivo blanco aún no está en el proyecto, se muestra el
-          // logo original dentro de una pastilla blanca.
-          Image.asset(
-            'assets/images/stray_kids_logo_white.png',
-            height: 76,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Image.asset(
-                  'assets/images/stray_kids_logo.png',
-                  height: 44,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const Text(
-                      'STRAY KIDS',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 3,
-                        color: Color(0xFF8B0A24),
-                      ),
-                    );
-                  },
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'NachiGlow',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.6,
-              color: Colors.white,
             ),
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Controla tu lightstick por Bluetooth',
-            style: TextStyle(fontSize: 13.5, color: Colors.white70),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: Colors.white12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _PulsingDot(active: _busy),
-                const SizedBox(width: 8),
-                Text(
-                  _statusText,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
+          _PulsingDot(active: _busy),
+          const SizedBox(width: 7),
+          Text(
+            _statusText,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.white70,
             ),
           ),
         ],
@@ -795,11 +739,11 @@ class _PulsingDotState extends State<_PulsingDot>
           width: 9,
           height: 9,
           decoration: BoxDecoration(
-            color: const Color(0xFFDC143C).withOpacity(t),
+            color: kCrimson.withOpacity(t),
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFDC143C).withOpacity(0.6 * t),
+                color: kCrimson.withOpacity(0.6 * t),
                 blurRadius: 10,
                 spreadRadius: 1,
               ),
@@ -855,14 +799,14 @@ class _LightstickCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(28),
               border: Border.all(
                 color: highlighted
-                    ? const Color(0xFFDC143C).withOpacity(0.65)
+                    ? kCrimson.withOpacity(0.65)
                     : Colors.white10,
                 width: highlighted ? 1.6 : 1,
               ),
               boxShadow: highlighted
                   ? [
                       BoxShadow(
-                        color: const Color(0xFFDC143C).withOpacity(0.18),
+                        color: kCrimson.withOpacity(0.18),
                         blurRadius: 24,
                         spreadRadius: 1,
                       ),
@@ -878,9 +822,17 @@ class _LightstickCard extends StatelessWidget {
                     // Render dibujado sobre negro, sin fotos de
                     // tienda con fondo blanco. En V1 se anima
                     // según el estado real de conexión.
-                    child: version == 1
+                    // Foto quieta en home; la animación tipo
+                    // Wii solo arranca al tocar el nombre del
+                    // dispositivo y conectar.
+                    child: version == 1 &&
+                            (state == NachimbongState.connecting ||
+                                state == NachimbongState.handshaking ||
+                                state == NachimbongState.verifyingColor ||
+                                state == NachimbongState.connected)
                         ? ConnectingLightstick(state: state, version: 1)
-                        : const LightstickRender(version: 2, lit: false),
+                        : LightstickRender(
+                            version: version, lit: version == 1),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -891,11 +843,11 @@ class _LightstickCard extends StatelessWidget {
                           horizontal: 12, vertical: 5),
                       decoration: BoxDecoration(
                         gradient: highlighted
-                            ? const LinearGradient(
+                            ? LinearGradient(
                                 colors: [
-                                  Color(0xFFFF5C73),
-                                  Color(0xFFDC143C),
-                                  Color(0xFF8B0A24),
+                                  kCrimsonLight,
+                                  kCrimson,
+                                  kCrimsonDeep,
                                 ],
                               )
                             : null,
@@ -905,7 +857,7 @@ class _LightstickCard extends StatelessWidget {
                             ? [
                                 BoxShadow(
                                   color:
-                                      const Color(0xFFDC143C).withOpacity(0.45),
+                                      kCrimson.withOpacity(0.45),
                                   blurRadius: 14,
                                   spreadRadius: 1,
                                 ),
@@ -926,7 +878,7 @@ class _LightstickCard extends StatelessWidget {
                       footerIcon,
                       size: 19,
                       color: highlighted
-                          ? const Color(0xFFFF5C73)
+                          ? kCrimsonLight
                           : Colors.white54,
                     ),
                     const SizedBox(width: 6),
@@ -983,7 +935,7 @@ class _DeviceTile extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: const Color(0xFFDC143C).withOpacity(0.30),
+          color: kCrimson.withOpacity(0.30),
         ),
       ),
       // Material propio transparente: sin esto, el DecoratedBox de
@@ -999,19 +951,19 @@ class _DeviceTile extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFFFF5C73),
-                  Color(0xFFDC143C),
-                  Color(0xFF8B0A24)
+                  kCrimsonLight,
+                  kCrimson,
+                  kCrimsonDeep
                 ],
               ),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFDC143C).withOpacity(0.45),
+                  color: kCrimson.withOpacity(0.45),
                   blurRadius: 14,
                   spreadRadius: 1,
                 ),
@@ -1037,18 +989,18 @@ class _DeviceTile extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFDC143C).withOpacity(0.18),
+                    color: kCrimson.withOpacity(0.18),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: const Color(0xFFDC143C).withOpacity(0.55),
+                      color: kCrimson.withOpacity(0.55),
                     ),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Guardado',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFFFF5C73),
+                      color: kCrimsonLight,
                     ),
                   ),
                 ),
@@ -1097,17 +1049,17 @@ class _SavedDeviceCard extends StatelessWidget {
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
           colors: [
-            const Color(0xFFDC143C).withOpacity(0.16),
+            kCrimson.withOpacity(0.16),
             const Color(0xFF2A050B).withOpacity(0.65),
           ],
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: const Color(0xFFDC143C).withOpacity(0.45),
+          color: kCrimson.withOpacity(0.45),
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFDC143C).withOpacity(0.16),
+            color: kCrimson.withOpacity(0.16),
             blurRadius: 20,
             spreadRadius: 1,
           ),
@@ -1122,25 +1074,25 @@ class _SavedDeviceCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFFFF5C73),
-                  Color(0xFFDC143C),
-                  Color(0xFF8B0A24),
+                  kCrimsonLight,
+                  kCrimson,
+                  kCrimsonDeep,
                 ],
               ),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFDC143C).withOpacity(0.45),
+                  color: kCrimson.withOpacity(0.45),
                   blurRadius: 14,
                   spreadRadius: 1,
                 ),
               ],
             ),
-            child: const Icon(Icons.bluetooth_connected, color: Colors.white),
+            child: Icon(Icons.bluetooth_connected, color: Colors.white),
           ),
           title: Text(
             saved.customName,

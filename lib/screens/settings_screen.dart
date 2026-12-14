@@ -21,30 +21,64 @@ class SettingsScreen extends StatelessWidget {
 
   String get _logText => ble.log.join('\n');
 
+  /// Últimas líneas del registro, truncadas a un tamaño
+  /// seguro para URL/correo. El registro completo se copia
+  /// al portapapeles para pegarlo si hace falta.
+  String get _logExcerpt {
+    final lines = ble.log;
+    final tail = lines.length <= 50 ? lines : lines.sublist(lines.length - 50);
+    var text = tail.join('\n');
+    if (text.length > 3500) text = text.substring(text.length - 3500);
+    return text;
+  }
+
   Future<void> _reportOnGitHub(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: _logText));
     final body = Uri.encodeComponent(
-      'Describe el problema:\n\n\n---\nRegistro BLE:\n```\n$_logText\n```',
+      'Describe el problema:\n\n\n---\n'
+      'Últimas líneas del registro BLE '
+      '(el registro completo quedó copiado en tu portapapeles, '
+      'pégalo aquí si te lo piden):\n```\n$_logExcerpt\n```',
     );
     final url = Uri.parse(
       'https://github.com/oswaldo300/NachiGlow/issues/new'
       '?title=${Uri.encodeComponent('Reporte desde la app')}&body=$body',
     );
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-      if (context.mounted) await _copyLog(context);
+    final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ok
+              ? 'Registro completo copiado; el ticket lleva las últimas líneas'
+              : 'No se pudo abrir GitHub; registro copiado'),
+        ),
+      );
     }
   }
 
   Future<void> _reportByEmail(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: _logText));
     final url = Uri(
       scheme: 'mailto',
-      path: 'oswaldo300@users.noreply.github.com',
+      // Correo real de Oswaldo, dueño del proyecto.
+      path: 'carrillomorenooswaldo@gmail.com',
       queryParameters: {
         'subject': 'NachiGlow: reporte de error',
-        'body': 'Describe el problema:\n\n\n---\nRegistro BLE:\n$_logText',
+        'body': 'Describe el problema:\n\n\n---\n'
+            'Últimas líneas del registro BLE '
+            '(el completo quedó copiado en tu portapapeles):\n'
+            '$_logExcerpt',
       },
     );
-    if (!await launchUrl(url)) {
-      if (context.mounted) await _copyLog(context);
+    final ok = await launchUrl(url);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ok
+              ? 'Registro completo copiado por si lo necesitas pegar'
+              : 'No se pudo abrir el correo; registro copiado'),
+        ),
+      );
     }
   }
 
@@ -89,14 +123,31 @@ class SettingsScreen extends StatelessWidget {
                             radius: 9,
                             backgroundColor: accent.seed,
                           ),
-                    onSelected: (_) => settings.setAccent(accent),
+                    onSelected: (_) async {
+                      await settings.setAccent(accent);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              accent == AppAccent.materialYou &&
+                                      !settings.materialYouAvailable
+                                  ? 'Material You no está disponible en este '
+                                      'teléfono; se usa el carmesí'
+                                  : 'Tema ${accent.label} aplicado',
+                            ),
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                      }
+                    },
                   ),
               ],
             ),
             const SizedBox(height: 8),
             const Text(
-              'Material You usa los colores de tu teléfono. '
-              'El carmesí es el tono del Nachimbong.',
+              'El tema se aplica al instante, sin reiniciar. '
+              'Material You usa los colores de tu teléfono; '
+              'el carmesí es el tono del Nachimbong.',
               style: TextStyle(color: Colors.white54, fontSize: 12.5),
             ),
             const SizedBox(height: 28),
@@ -107,7 +158,7 @@ class SettingsScreen extends StatelessWidget {
               leading: const Icon(Icons.bug_report_outlined),
               title: const Text('Reportar un error en GitHub'),
               subtitle: const Text(
-                  'Abre un ticket con el registro BLE incluido'),
+                  'Abre un ticket con las últimas líneas del registro'),
               onTap: () => _reportOnGitHub(context),
             ),
             ListTile(
@@ -220,7 +271,7 @@ class _DedicationState extends State<_Dedication>
               ),
               child: Transform.scale(
                 scale: 1 + 0.16 * pulse,
-                child: const Icon(
+                child: Icon(
                   Icons.favorite,
                   size: 40,
                   color: kCrimsonLight,
